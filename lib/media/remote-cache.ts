@@ -443,8 +443,9 @@ export async function processMediaCacheQueue(
 ): Promise<number> {
   const limits = normalizeLimits(rawLimits);
   if (!limits.enabled) {
-    // Leave queued rows alone: they are tiny metadata and will be processed if
-    // the cache is re-enabled. (Deleting here used to wipe the queue silently.)
+    // No new rows are enqueued while disabled; leave any old ones alone so
+    // re-enabling the cache can still process them. (Deleting here used to
+    // wipe the queue silently.)
     return 0;
   }
   // Rolling window: maintenance (least served evicted first) runs before this

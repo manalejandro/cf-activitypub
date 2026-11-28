@@ -148,6 +148,22 @@ beforeEach(async () => {
 });
 
 describe("remote media cache", () => {
+  it("does not queue media while MEDIA_CACHE_ENABLED is false", async () => {
+    const rawEnv = env as unknown as Record<string, unknown>;
+    const previous = rawEnv.MEDIA_CACHE_ENABLED;
+    rawEnv.MEDIA_CACHE_ENABLED = "false";
+    try {
+      await enqueueMediaCache(db, SRC, "attachment", ATTACH);
+      const stats = await getMediaCacheStats(db);
+      expect(stats.pending).toBe(0);
+      expect(stats.ready).toBe(0);
+      expect((await env.R2.list()).objects).toHaveLength(0);
+    } finally {
+      if (previous === undefined) delete rawEnv.MEDIA_CACHE_ENABLED;
+      else rawEnv.MEDIA_CACHE_ENABLED = previous;
+    }
+  });
+
   it("caches a queued attachment using the first accepted user agent", async () => {    await enqueueMediaCache(db, SRC, "attachment", ATTACH);
     const image = new Uint8Array([1, 2, 3, 4]);
     federation.safeFetch

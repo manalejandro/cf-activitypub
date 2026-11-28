@@ -3,7 +3,8 @@ import { isPublishedInFuture, dbTimestamp } from "@/lib/dates";
 import type { D1Database } from "@cloudflare/workers-types";
 import { sanitizeFediversePlain, sanitizeRemoteActorSummary } from "@/lib/activitypub/sanitize";
 import { safeMediaUrl } from "@/lib/safe-url";
-import { MEDIA_CACHE_COLD_DAYS, MEDIA_CACHE_COLD_MAX_HITS } from "@/lib/constants";
+import { MEDIA_CACHE_COLD_DAYS, MEDIA_CACHE_COLD_MAX_HITS, resolveLimits } from "@/lib/constants";
+import { env } from "cloudflare:workers";
 import { normalizeAttributionDomains } from "@/lib/activitypub/utils";
 import type {
   LocalActor,
@@ -5703,7 +5704,9 @@ export async function applyMediaCacheToActorsByUrl(
 }
 
 /**
- * Queue a remote resource for caching. No-op for non-HTTPS URLs.
+ * Queue a remote resource for caching. No-op for non-HTTPS URLs and while
+ * `MEDIA_CACHE_ENABLED=false`: the cron never drains the queue when disabled,
+ * so enqueueing here only leaves dead rows behind on every ingest.
  *
  * `delaySeconds` lets the backfill enqueue old content behind fresh ingests;
  * calling without a delay on an already-queued row pulls it forward (priority
@@ -5717,6 +5720,7 @@ export async function enqueueMediaCache(
   targetId: string | null,
   delaySeconds = 0
 ): Promise<void> {
+  if (!resolveLimits(env as unknown as Record<string, unknown>).mediaCacheEnabled) return;
   if (!/^https:\/\//i.test(sourceUrl)) return;
   const id = await mediaCacheId(sourceUrl);
   const delay = Math.max(0, Math.floor(delaySeconds));
