@@ -30,6 +30,7 @@ import {
   applyMediaCacheToPreviewCardsByUrl,
   enqueueMediaCache,
   deleteMediaCacheRows,
+  deletePendingMediaCache,
   getMediaCacheStats,
   listExpiredMediaCache,
   listMediaCacheKeys,
@@ -59,6 +60,7 @@ export interface MediaCacheR2 {
     options?: { httpMetadata?: { contentType?: string; cacheControl?: string }; customMetadata?: Record<string, string> }
   ): Promise<unknown>;
   delete(key: string | string[]): Promise<void>;
+  list(options?: { prefix?: string; limit?: number }): Promise<{ objects: { key: string }[] }>;
 }
 
 export interface MediaCacheBindings {
@@ -216,6 +218,13 @@ const EVICT_BATCH = 100;
 // stops at the deadline and resumes on the next tick.
 const MAINTENANCE_DEADLINE_MS = 25_000;
 const R2_DELETE_CONCURRENCY = 40;
+// A disabled cache drains to R2 in bounded batches (a large cache must never
+// hold the cron lock) and re-checks for row-less objects at most once a day.
+const DISABLED_PURGE_BATCH = 500;
+const DISABLED_SWEEP_BATCH = 1000;
+const DISABLED_SWEEP_MARKER = "media_cache:disabled_sweep";
+const DISABLED_SWEEP_TTL = 86_400;
+const MEDIA_CACHE_KEY_PREFIX = "cache/";
 // Old content queued by the backfill waits briefly behind fresh ingests (a
 // long delay left the backlog unattended — the queue must keep draining).
 const BACKFILL_DELAY_SECONDS = 300;
@@ -433,7 +442,9 @@ async function cacheOne(
 
 /**
  * Cache up to `limit` queued resources (cron stage). When the feature is
- * disabled, queued rows are dropped so metadata doesn't accumulate.
+ * disabled the whole cache is torn down instead: queued rows are dropped and
+ * the stored copies are removed from R2 (references restored first), so
+ * turning the cache off really leaves nothing behind.
  */
 export async function processMediaCacheQueue(
   bindings: MediaCacheBindings,
@@ -443,9 +454,16 @@ export async function processMediaCacheQueue(
 ): Promise<number> {
   const limits = normalizeLimits(rawLimits);
   if (!limits.enabled) {
-    // No new rows are enqueued while disabled; leave any old ones alone so
-    // re-enabling the cache can still process them. (Deleting here used to
-    // wipe the queue silently.)
+    // Disabled means no ingest and no stored copy: purge the cached objects,
+    // then the rows the drain could pick. Every entry restores its origin
+    // references before the row and its R2 object go, so pages never keep
+    // pointing at a deleted `/api/media/...` URL. Bounded per tick — a large
+    // cache drains over a few ticks — and row-less objects are swept only once
+    // no row is left (deleting an object whose row still exists would break
+    // its media until the row purge runs).
+    const purged = await purgeMediaCache(bindings, DISABLED_PURGE_BATCH);
+    const dropped = await deletePendingMediaCache(bindings.DB);
+    if (purged === 0 && dropped === 0) await sweepOrphanCacheObjects(bindings);
     return 0;
   }
   // Rolling window: maintenance (least served evicted first) runs before this
@@ -669,11 +687,33 @@ export async function maintainMediaCache(
   return { expired: expirable.length, evicted, orphaned, bytesBefore, bytesAfter: bytes, overBudget: bytes > budget };
 }
 
-/** Remove every cached object and row (admin purge). */
-export async function purgeMediaCache(bindings: MediaCacheBindings): Promise<number> {
+/**
+ * Delete `cache/` objects that no longer have a row (a purge whose R2 delete
+ * failed). Safe only once every row is gone — an object whose row still exists
+ * would leave that status pointing at a dead `/api/media/...` URL until its own
+ * batch is purged. An empty bucket is remembered for a day so a disabled cache
+ * does not list it on every cron tick.
+ */
+async function sweepOrphanCacheObjects(bindings: MediaCacheBindings): Promise<number> {
+  if (await bindings.KV.get(DISABLED_SWEEP_MARKER).catch(() => null)) return 0;
+  const listed = await bindings.R2.list({ prefix: MEDIA_CACHE_KEY_PREFIX, limit: DISABLED_SWEEP_BATCH });
+  if (listed.objects.length === 0) {
+    await bindings.KV.put(DISABLED_SWEEP_MARKER, "1", { expirationTtl: DISABLED_SWEEP_TTL }).catch(() => {});
+    return 0;
+  }
+  // More keys may remain: leave the marker unset so the next tick continues.
+  await Promise.allSettled(listed.objects.map((object) => bindings.R2.delete(object.key)));
+  return listed.objects.length;
+}
+
+/** Remove every cached object and row (admin purge), or at most `maxEntries`. */
+export async function purgeMediaCache(
+  bindings: MediaCacheBindings,
+  maxEntries = Number.POSITIVE_INFINITY
+): Promise<number> {
   let removed = 0;
-  for (;;) {
-    const entries = await listMediaCacheKeys(bindings.DB, 100);
+  while (removed < maxEntries) {
+    const entries = await listMediaCacheKeys(bindings.DB, Math.max(1, Math.min(100, maxEntries - removed)));
     if (entries.length === 0) break;
     await deleteEntries(bindings, entries.map((e) => ({ ...e, size: 0 })));
     removed += entries.length;

@@ -5705,8 +5705,9 @@ export async function applyMediaCacheToActorsByUrl(
 
 /**
  * Queue a remote resource for caching. No-op for non-HTTPS URLs and while
- * `MEDIA_CACHE_ENABLED=false`: the cron never drains the queue when disabled,
- * so enqueueing here only leaves dead rows behind on every ingest.
+ * `MEDIA_CACHE_ENABLED=false`: the cron drops the queue instead of draining it
+ * when disabled, so enqueueing here would only create rows for the next tick
+ * to delete.
  *
  * `delaySeconds` lets the backfill enqueue old content behind fresh ingests;
  * calling without a delay on an already-queued row pulls it forward (priority
@@ -6311,7 +6312,11 @@ export async function repairMediaCacheReferences(db: D1Database, limit = 200): P
   return repaired;
 }
 
-/** Drop queued rows when the cache is disabled (keeps metadata from piling up). */
+/**
+ * Drop the download queue when the cache is disabled: everything the drain
+ * could pick (`pending` plus `failed` retries, matching `listMediaCacheQueue`)
+ * goes, while `ready` rows keep the media already stored in R2.
+ */
 export async function deletePendingMediaCache(db: D1Database): Promise<number> {
   const res = await db.prepare("DELETE FROM media_cache WHERE status != 'ready'").run();
   return res.meta?.changes ?? 0;

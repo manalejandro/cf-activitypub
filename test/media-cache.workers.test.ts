@@ -580,12 +580,55 @@ describe("remote media cache", () => {
     expect((await getMediaCacheStats(db)).ready).toBe(1);
   });
 
-  it("keeps queued rows when the cache is explicitly disabled", async () => {
+  it("purges the cache and the download queue when the cache is explicitly disabled", async () => {
+    // A cached attachment (row + R2 object + a reference to the cached copy)…
     await enqueueMediaCache(db, SRC, "attachment", ATTACH);
-    const cached = await processMediaCacheQueue(bindings, { ...LIMITS, enabled: false }, "https://local.example");
-    expect(cached).toBe(0);
+    federation.safeFetch.mockResolvedValue(okResponse(new Uint8Array([1]), "image/png"));
+    expect(await processMediaCacheQueue(bindings, LIMITS, "https://local.example")).toBe(1);
+    expect((await env.R2.list()).objects).toHaveLength(1);
+    const cachedUrl = (await db.prepare("SELECT url FROM attachments WHERE id = ?").bind(ATTACH).first<{ url: string }>())?.url;
+    expect(cachedUrl).toContain("/api/media/cache/media/");
+
+    // …a queued download, and an R2 object whose row vanished.
+    await enqueueMediaCache(db, "https://remote.example/media/queued.png", "attachment", ATTACH);
+    await env.R2.put("cache/media/orphan.png", new Uint8Array([2]));
+    federation.safeFetch.mockClear();
+
+    // The first pass purges the rows (restoring references); the row-less
+    // object is swept only after that, so a second pass finishes the job.
+    expect(await processMediaCacheQueue(bindings, { ...LIMITS, enabled: false }, "https://local.example")).toBe(0);
+    expect(await processMediaCacheQueue(bindings, { ...LIMITS, enabled: false }, "https://local.example")).toBe(0);
+
+    expect(federation.safeFetch).not.toHaveBeenCalled();
+    expect(await getMediaCacheStats(db)).toMatchObject({ pending: 0, ready: 0, bytes: 0 });
+    expect((await env.R2.list()).objects).toHaveLength(0);
+    const restored = await db.prepare("SELECT url FROM attachments WHERE id = ?").bind(ATTACH).first<{ url: string }>();
+    expect(restored?.url).toBe(SRC);
+  });
+
+  it("runs no maintenance or backfill while the cache is disabled", async () => {
+    // A stale ready entry the maintenance would normally expire, and a follow
+    // relation the backfill would normally seed with profile media.
+    await enqueueMediaCache(db, SRC, "attachment", ATTACH);
+    await db
+      .prepare("UPDATE media_cache SET status='ready', r2_key='cache/media/stale.png', size=600000, fetched_at=datetime('now', '-30 days') WHERE source_url = ?")
+      .bind(SRC)
+      .run();
+    await env.R2.put("cache/media/stale.png", new Uint8Array([1]));
+    await db
+      .prepare("INSERT INTO follows (id, actor_id, target_id, state) VALUES ('f-disabled', 'https://local.example/users/me', 'https://remote.example/users/fan', 'accepted')")
+      .bind()
+      .run();
+
+    const result = await maintainMediaCache(bindings, { ...LIMITS, enabled: false, maxBytes: 1, minEntries: 0 });
+    expect(result).toEqual({ expired: 0, evicted: 0, orphaned: 0, bytesBefore: 0, bytesAfter: 0, overBudget: false });
+    expect(await backfillMediaCache(bindings, { ...LIMITS, enabled: false })).toBe(0);
+
+    expect((await env.R2.list()).objects).toHaveLength(1);
     const rows = await db.prepare("SELECT COUNT(*) AS n FROM media_cache").bind().first<{ n: number }>();
     expect(rows?.n).toBe(1);
+    const queued = await db.prepare("SELECT COUNT(*) AS n FROM media_cache WHERE status != 'ready'").bind().first<{ n: number }>();
+    expect(queued?.n).toBe(0);
   });
 
   it("evicts FIFO and never shrinks below the floor (keeps the newest)", async () => {
