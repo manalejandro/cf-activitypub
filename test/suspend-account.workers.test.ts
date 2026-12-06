@@ -15,7 +15,7 @@ import { GET as ACCOUNT } from "@/app/api/v1/accounts/[id]/route";
 import { GET as ACTOR_DOCUMENT } from "@/app/api/users/[username]/route";
 import { GET as STATUSES } from "@/app/api/v1/accounts/[id]/statuses/route";
 import { GET as STATUS } from "@/app/api/v1/statuses/[id]/route";
-import { suspendAccount } from "@/lib/moderation/actions";
+import { suspendAccount, unsuspendAccount } from "@/lib/moderation/actions";
 import { createNotification, getNotifications, getUnreadNotificationCount } from "@/lib/db";
 import type { LocalNotification } from "@/lib/types";
 
@@ -211,6 +211,24 @@ describe("suspending an account", () => {
     );
     expect(result.applied).toBe(true);
     expect(lastActivity().object.suspended).toBe(true);
+  });
+
+  it("drops the cached actor document on both moderation-engine paths", async () => {
+    const moderationEnv = { DB: env.DB, KV: env.KV, INSTANCE_URL: BASE };
+    // `/users/:username` answers from `ap:actor:<username>` when it is warm.
+    // The admin suspend/unsuspend routes delete that key; the engine must do
+    // the same, or a peer that PULLS the document instead of reading our
+    // `Update{Actor}` is served the pre-change copy — and a stale
+    // `suspended: true` re-suspends, through `applyRemoteSuspension`, an
+    // account we have just reinstated.
+    await env.KV.put("ap:actor:spammer", '{"stale":"suspended"}');
+    await suspendAccount(moderationEnv, { actorId: SPAMMER, reason: "spam", source: "ai", model: "test" });
+    expect(await env.KV.get("ap:actor:spammer")).toBeNull();
+
+    await env.KV.put("ap:actor:spammer", '{"stale":"suspended"}');
+    const lifted = await unsuspendAccount(moderationEnv, { actorId: SPAMMER, reason: "false positive", source: "user" });
+    expect(lifted.applied).toBe(true);
+    expect(await env.KV.get("ap:actor:spammer")).toBeNull();
   });
 
   it("restores the blanked content on reinstatement, except individually deleted statuses", async () => {

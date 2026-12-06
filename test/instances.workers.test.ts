@@ -430,6 +430,54 @@ describe("actor id binding (cache poisoning guard)", () => {
   });
 });
 
+describe("a suspended actor document on first encounter", () => {
+  const goneDoc = (suspended: boolean) => ({
+    id: "https://remote.example/users/gone",
+    type: "Person",
+    preferredUsername: "gone",
+    inbox: "https://remote.example/users/gone/inbox",
+    publicKey: { publicKeyPem: "k" },
+    suspended,
+  }) as unknown as import("@/lib/types").APActor;
+
+  const state = () =>
+    db
+      .prepare(
+        `SELECT suspended, suspension_origin, suspended_at, suspension_lifted_at
+         FROM actors WHERE id = 'https://remote.example/users/gone'`
+      )
+      .first<{
+        suspended: number;
+        suspension_origin: string | null;
+        suspended_at: string | null;
+        suspension_lifted_at: string | null;
+      }>();
+
+  it("stores the suspension instead of defaulting to suspended = 0", async () => {
+    await upsertRemoteActor(db, goneDoc(true));
+
+    // `applyRemoteSuspension` runs BEFORE the INSERT and answers false when the
+    // row does not exist yet, so the flag has to come from the INSERT itself —
+    // otherwise an account already gone at its origin is cached as alive and
+    // its content reaches the public timelines until some later re-fetch.
+    const row = await state();
+    expect(row?.suspended).toBe(1);
+    expect(row?.suspension_origin).toBe("remote");
+    expect(row?.suspended_at).not.toBeNull();
+  });
+
+  it("clears it again when the origin lifts it on a later fetch", async () => {
+    await upsertRemoteActor(db, goneDoc(true));
+    await upsertRemoteActor(db, goneDoc(false));
+
+    const row = await state();
+    expect(row?.suspended).toBe(0);
+    expect(row?.suspension_origin).toBeNull();
+    expect(row?.suspended_at).toBeNull();
+    expect(row?.suspension_lifted_at).not.toBeNull();
+  });
+});
+
 describe("remote actor profile settings (Mastodon's ActorSerializer)", () => {
   const profileDoc = (extra: Record<string, unknown>) => ({
     id: "https://remote.example/users/settings",

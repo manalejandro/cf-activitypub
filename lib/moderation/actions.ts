@@ -29,7 +29,9 @@ export interface ModerationEnv {
   TIMELINE_STREAM?: DONamespace;
   AI?: Ai;
   EMAIL?: SendEmail;
-  KV?: ModerationKV;
+  /** `delete` is optional: only the suspension paths need to drop the cached
+   * actor document, and callers may hand over a read/write-only KV stub. */
+  KV?: ModerationKV & { delete?(key: string): Promise<unknown> };
   VECTORIZE?: VectorizeIndex;
   INSTANCE_TITLE?: string;
   INSTANCE_URL?: string;
@@ -357,6 +359,11 @@ export async function suspendAccount(env: ModerationEnv, opts: ActionBase & { ac
     )
     .bind(new Date().toISOString(), actorId)
     .run();
+  // `/users/:username` answers from `ap:actor:<username>` while that entry is
+  // warm, and the admin suspend route drops it — the engine must do the same, or
+  // a peer that PULLS the actor document instead of reading our `Update{Actor}`
+  // is served the pre-change copy for the rest of the TTL.
+  await env.KV?.delete?.(`ap:actor:${actor.username.toLowerCase()}`).catch(() => {});
   // Disconnect it from the fediverse: every follower marks the account
   // suspended on the next `Update{Actor}` (best effort — moderation must not
   // fail because a delivery could not be queued).
@@ -405,6 +412,11 @@ export async function unsuspendAccount(env: ModerationEnv, opts: ActionBase & { 
   // stored AP documents (statuses deleted individually by moderation stay
   // deleted — their removal is audited and independent of the account state).
   const restored = await restoreSuspendedContent(env.DB, actorId);
+  // Same cached actor document as on the way in, and this direction is the one
+  // that bites: a peer that pulls `/users/:username` inside the TTL still reads
+  // `suspended: true`, and `applyRemoteSuspension` would reinstate a suspension
+  // we have just lifted.
+  await env.KV?.delete?.(`ap:actor:${actor.username.toLowerCase()}`).catch(() => {});
   // Tell the followers the account is back, or they keep treating it as gone.
   await broadcastActorState(env, actorId).catch(() => {});
   // Local clients refetch: the account's posts are served again.

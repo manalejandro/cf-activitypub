@@ -778,9 +778,6 @@ export async function upsertRemoteActor(db: D1Database, actor: APActor, expected
     [actor.icon?.url ?? "", "avatar"],
     [actor.image?.url ?? "", "header"],
   ]);
-  // A remote suspension (`toot:suspended`) is the account's own server telling
-  // us it is gone; our own suspensions stay untouched (see the helper).
-  await applyRemoteSuspension(db, actor.id, rawDoc.suspended === true).catch(() => {});
   try {
     try {
       await db
@@ -921,6 +918,15 @@ export async function upsertRemoteActor(db: D1Database, actor: APActor, expected
         .run();
     } catch { /* ignore */ }
   }
+  // A remote suspension (`toot:suspended`) is the account's own server telling
+  // us it is gone; our own suspensions stay untouched (see the helper). This
+  // runs AFTER the upsert, on every one of its three write paths: the helper
+  // reads the stored row to tell whose suspension it is, so on a first
+  // encounter — when there is no row yet, and the INSERT carries no `suspended`
+  // column — it used to answer false and an account already gone at its origin
+  // was cached as alive, feeding its content to the public timelines until some
+  // later re-fetch happened to repeat the check.
+  await applyRemoteSuspension(db, actor.id, rawDoc.suspended === true).catch(() => {});
 }
 
 // ─────────────────────────────────────────

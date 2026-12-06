@@ -250,13 +250,22 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
     result.deleted += 1;
   }
 
-  // Cached remote accounts are ours to drop: nothing is federated (we are the
-  // ones who suspended them) and the canonical remote purge also subtracts the
-  // follow counters and cleans the conversation pointers.
+  // Cached remote accounts WE suspended are ours to drop: nothing is federated
+  // and the canonical remote purge also subtracts the follow counters and cleans
+  // the conversation pointers. A suspension with `suspension_origin = 'remote'`
+  // is the opposite case — it is the account's own server's decision, not ours,
+  // and Mastodon keeps such an account as a tombstone precisely because the
+  // origin can lift it. Purging it is not a cache cleanup: `objects.actor_id`
+  // and both `follows` columns are ON DELETE CASCADE, so a later lift would
+  // re-fetch a hollow actor — every cached post gone, `statuses_count` back to
+  // 0, and each local follower silently unfollowed with nothing re-sending the
+  // Follow. A NULL origin predates the column (the upgrade script stamped those
+  // 'local'), so it stays purgeable.
   const purgeableRemote = await env.DB
     .prepare(
       `SELECT id, username, domain FROM actors
        WHERE is_local = 0 AND suspended = 1 AND COALESCE(memorial, 0) = 0
+         AND COALESCE(suspension_origin, 'local') <> 'remote'
          AND suspended_at IS NOT NULL
          AND datetime(suspended_at) <= datetime(?)
        ORDER BY suspended_at ASC LIMIT ?`

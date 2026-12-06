@@ -304,6 +304,59 @@ describe("account expiration sweep", () => {
     expect(logged?.reason).toContain("remota");
   });
 
+  it("keeps a remote account suspended by its OWN server (origin = 'remote')", async () => {
+    const id = "https://remote.example/users/tombstoned";
+    const fan = `${BASE}/users/fan`;
+    await db
+      .prepare(
+        `INSERT INTO actors (id, username, domain, public_key_pem, private_key_pem, is_local,
+                             email, email_verified, role, last_active_at)
+         VALUES (?, 'fan', 'local.example.test', 'pub', 'priv', 1, 'fan@example.com', 1, 'user', ?)`
+      )
+      .bind(fan, new Date().toISOString())
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO actors (id, username, domain, public_key_pem, is_local, suspended, suspension_origin, suspended_at)
+         VALUES (?, 'tombstoned', 'remote.example', 'pub', 0, 1, 'remote', ?)`
+      )
+      .bind(id, monthsAgo(2))
+      .run();
+    await db
+      .prepare("INSERT INTO follows (id, actor_id, target_id, state) VALUES ('f1', ?, ?, 'accepted')")
+      .bind(fan, id)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO objects (id, type, actor_id, content, raw, visibility, published, updated_at, is_local)
+         VALUES (?, 'Note', ?, '<p>hi</p>', ?, 'public', '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 0)`
+      )
+      .bind(`${id}/objects/1`, id, JSON.stringify({ id: `${id}/objects/1`, content: "<p>hi</p>" }))
+      .run();
+
+    const fake = fakeEnv();
+    const result = await sweepExpiredAccounts(fake.env);
+
+    // `suspension_origin = 'remote'` is the origin server's decision, not ours
+    // (Mastodon keeps such an account as a tombstone so a later lift restores
+    // it). Purging it is not a cache cleanup: `objects.actor_id` and both
+    // `follows` columns are ON DELETE CASCADE, so the account would come back
+    // from a re-fetch hollow — no posts, and every local follower silently
+    // unfollowed with nothing re-sending the Follow.
+    expect(result.deleted).toBe(0);
+    expect(await db.prepare("SELECT id FROM actors WHERE id = ?").bind(id).first()).not.toBeNull();
+    const objects = await db
+      .prepare("SELECT COUNT(*) AS n FROM objects WHERE actor_id = ?")
+      .bind(id)
+      .first<{ n: number }>();
+    expect(objects?.n).toBe(1);
+    const follows = await db
+      .prepare("SELECT COUNT(*) AS n FROM follows WHERE target_id = ?")
+      .bind(id)
+      .first<{ n: number }>();
+    expect(follows?.n).toBe(1);
+  });
+
   it("never expires an account preserved in memoriam", async () => {
     const id = await seedLocalActor({ username: "gone-too-soon", lastActive: monthsAgo(24) });
     await db.prepare("UPDATE actors SET memorial = 1 WHERE id = ?").bind(id).run();
