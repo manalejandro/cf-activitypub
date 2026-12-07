@@ -5,6 +5,8 @@ import {
   getInstanceDomainBlocks,
   createInstanceDomainBlock,
   deleteInstanceDomainBlock,
+  deleteGuardianDomainBlock,
+  unsuspendDomainBlockedActors,
 } from "@/lib/db";
 import { recordModeration } from "@/lib/moderation/log";
 import { generateId } from "@/lib/activitypub/utils";
@@ -90,6 +92,17 @@ export async function DELETE(request: NextRequest): Promise<Response> {
   if (!domain) return badRequest("domain is required");
 
   await deleteInstanceDomainBlock(env.DB, domain);
+  // Removing the block has to undo what blocking did, or every account it
+  // suspended stays behind: `suspended = 1` under an origin no remote
+  // `Update{Actor}` can clear, invisible on every surface, and nothing in the
+  // admin UI pointing at why. Only the block's own suspensions come back — a
+  // per-account verdict on the same domain is not this route's to lift. The
+  // Guardian's registry row goes too, so a new wave from the same domain can be
+  // blocked again; a user's personal block of it is theirs to keep.
+  const [restored, guardianBlocks] = await Promise.all([
+    unsuspendDomainBlockedActors(env.DB, domain, new Date().toISOString()),
+    deleteGuardianDomainBlock(env.DB, domain),
+  ]);
   await recordModeration(env, {
     id: generateId(),
     source: "user",
@@ -99,10 +112,10 @@ export async function DELETE(request: NextRequest): Promise<Response> {
     reason: "Domain unblocked by an administrator.",
     confidence: null,
     model: "admin",
-    details: {},
+    details: { restored, guardianBlocks },
     emailSent: false,
     emailTo: null,
     relatedId: null,
   });
-  return json({ ok: true });
+  return json({ ok: true, restored });
 }

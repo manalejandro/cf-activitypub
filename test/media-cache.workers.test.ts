@@ -23,6 +23,7 @@ import {
   purgeMediaCache,
   type MediaCacheBindings,
   type MediaCacheLimits,
+  type MediaCacheR2,
 } from "@/lib/media/remote-cache";
 import { enqueueMediaCache, getMediaCacheStats, repairMediaCacheReferences, cachedMediaUrl, listOrphanMediaCache, listMediaCacheQueue, upsertRemoteActor } from "@/lib/db";
 import { dbTimestamp } from "@/lib/dates";
@@ -604,6 +605,45 @@ describe("remote media cache", () => {
     expect((await env.R2.list()).objects).toHaveLength(0);
     const restored = await db.prepare("SELECT url FROM attachments WHERE id = ?").bind(ATTACH).first<{ url: string }>();
     expect(restored?.url).toBe(SRC);
+  });
+
+  it("sweeps row-less cache objects with bounded R2 concurrency", async () => {
+    // 45 orphans — more than R2_DELETE_CONCURRENCY (40), so an unchunked
+    // `Promise.allSettled(list.map(...))` would fire the whole page at once:
+    // the mirror image of the sequential loop that once overran the cron's
+    // run-lock window.
+    const TOTAL = 45;
+    for (let i = 0; i < TOTAL; i++) {
+      await env.R2.put(`cache/media/orphan-${i}.png`, new Uint8Array([i % 256]));
+    }
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const realR2 = env.R2;
+    // Explicit delegation, not `Object.create(env.R2, …)`: the binding rejects
+    // an inherited call made with the wrapper as `this` ("Illegal invocation"),
+    // and the sweep reaches `list` through this object.
+    const countingR2: MediaCacheR2 = {
+      put: (key, value, options) => realR2.put(key, value, options),
+      delete: async (key) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          return await realR2.delete(key);
+        } finally {
+          inFlight -= 1;
+        }
+      },
+      list: (options) => realR2.list(options),
+    };
+
+    // No rows at all, so the very first disabled pass reaches the sweep.
+    expect(
+      await processMediaCacheQueue({ ...bindings, R2: countingR2 }, { ...LIMITS, enabled: false }, "https://local.example")
+    ).toBe(0);
+
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(40);
+    expect((await env.R2.list({ prefix: "cache/" })).objects).toHaveLength(0);
   });
 
   it("runs no maintenance or backfill while the cache is disabled", async () => {

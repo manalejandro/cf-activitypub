@@ -369,6 +369,8 @@
   "blocks_add_domain": "Bloquear instancia",
   "blocks_instance_blocked": "Instancia bloqueada",
   "blocks_domain_error": "Error al bloquear dominio",
+  "domain_block_error_invalid": "Dominio no válido",
+  "domain_block_error_own_instance": "No se puede bloquear tu propia instancia",
   "emojis_title": "Emojis personalizados",
   "emojis_upload_new": "Subir nuevo emoji",
   "emojis_shortcode_ph": "shortcode (ej: blobaww)",

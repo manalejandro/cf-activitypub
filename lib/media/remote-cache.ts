@@ -702,7 +702,14 @@ async function sweepOrphanCacheObjects(bindings: MediaCacheBindings): Promise<nu
     return 0;
   }
   // More keys may remain: leave the marker unset so the next tick continues.
-  await Promise.allSettled(listed.objects.map((object) => bindings.R2.delete(object.key)));
+  // Same bounded concurrency as `deleteEntries` — firing the whole page at once
+  // is the mirror image of the sequential loop that once overran the cron's
+  // run-lock window.
+  for (let i = 0; i < listed.objects.length; i += R2_DELETE_CONCURRENCY) {
+    await Promise.allSettled(
+      listed.objects.slice(i, i + R2_DELETE_CONCURRENCY).map((object) => bindings.R2.delete(object.key))
+    );
+  }
   return listed.objects.length;
 }
 

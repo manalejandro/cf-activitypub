@@ -357,6 +357,27 @@ describe("account expiration sweep", () => {
     expect(follows?.n).toBe(1);
   });
 
+  it("keeps a remote account suspended by a domain block (origin = 'domain')", async () => {
+    const id = "https://spam.example/users/wave";
+    await db
+      .prepare(
+        `INSERT INTO actors (id, username, domain, public_key_pem, is_local, suspended, suspension_origin, suspended_at)
+         VALUES (?, 'wave', 'spam.example', 'pub', 0, 1, 'domain', ?)`
+      )
+      .bind(id, monthsAgo(2))
+      .run();
+
+    const fake = fakeEnv();
+    const result = await sweepExpiredAccounts(fake.env);
+
+    // A domain block is a visibility policy the admin can lift at any time, not
+    // a per-account abuse verdict: purging on the inactivity clock would turn
+    // unblocking the domain into a permanent loss of every cached account and
+    // follow relation on it. `/admin/instances` purge is the deliberate path.
+    expect(result.deleted).toBe(0);
+    expect(await db.prepare("SELECT id FROM actors WHERE id = ?").bind(id).first()).not.toBeNull();
+  });
+
   it("never expires an account preserved in memoriam", async () => {
     const id = await seedLocalActor({ username: "gone-too-soon", lastActive: monthsAgo(24) });
     await db.prepare("UPDATE actors SET memorial = 1 WHERE id = ?").bind(id).run();

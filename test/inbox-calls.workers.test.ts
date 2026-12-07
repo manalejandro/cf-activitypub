@@ -277,6 +277,35 @@ describe("call negotiation inbox handling", () => {
     expect(notifications?.n).toBe(0);
   });
 
+  it("refuses a CallOffer from a domain-blocked caller even when calls are wide open", async () => {
+    // `evaluateCallPermission` is the single policy gate for both paths. The
+    // federated one used to carry its own duplicate block pre-check, which let
+    // the shared function get away with `isBlocked` (direct blocks only) — so
+    // removing the duplicate has to leave the domain block enforced here.
+    await allowAllCalls("video");
+    await db
+      .prepare("INSERT INTO domain_blocks (id, actor_id, domain) VALUES ('db1', ?, 'remote.example')")
+      .bind(LOCAL_ACTOR)
+      .run();
+    const kv = makeKv();
+
+    await processInboxActivity(makeCallActivity("CallOffer") as never, {
+      db,
+      baseUrl: BASE,
+      kv,
+      timelineStream,
+      recipient: { id: LOCAL_ACTOR, username: "bob", privateKeyPem: "priv-bob" },
+    } as never);
+
+    expect(broadcastEvent).not.toHaveBeenCalled();
+    expect(await kv.get(`call:${CALL_ID}`)).toBeNull();
+    const notifications = await db
+      .prepare("SELECT COUNT(*) AS n FROM notifications WHERE target_account_id = ?")
+      .bind(LOCAL_ACTOR)
+      .first<{ n: number }>();
+    expect(notifications?.n).toBe(0);
+  });
+
   it("holds a CallOffer as requested when the callee asks to approve calls", async () => {
     const insert = db.prepare("INSERT INTO preferences (actor_id, key, value) VALUES (?, ?, ?)");
     await insert.bind(LOCAL_ACTOR, "calls:policy", "request").run();

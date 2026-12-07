@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
-import { json, unauthorized } from "@/lib/cf";
+import { json, unauthorized, getDomain } from "@/lib/cf";
 import { getDomainBlocks, createDomainBlock, deleteDomainBlock, getInstanceDomainBlocks } from "@/lib/db";
+import { normalizeDomain } from "@/lib/activitypub/instances";
 import { getAuthenticatedActor } from "@/lib/auth";
 import { generateId } from "@/lib/activitypub/utils";
 import { env } from "cloudflare:workers";
@@ -25,9 +26,30 @@ export async function POST(request: NextRequest): Promise<Response> {
   const actor = await getAuthenticatedActor(request, env.DB);
   if (!actor) return unauthorized();
 
-  const body = await request.json() as { domain?: string };
-  const domain = body.domain?.trim().toLowerCase();
-  if (!domain) return json({ error: "domain is required" }, 422);
+  let raw: string | undefined;
+  try {
+    raw = ((await request.json()) as { domain?: string }).domain;
+  } catch {
+    return json({ error: "domain is required", error_code: "domain_block_error_invalid" }, 422);
+  }
+  // The same normalizer the admin route uses: a scheme, a path, a port or a
+  // trailing dot would otherwise be stored verbatim, never match an
+  // `actors.domain`, and silently do nothing — while still slipping past the
+  // own-instance guard below.
+  const domain = normalizeDomain(raw);
+  if (!domain) {
+    return json({ error: "domain is required", error_code: "domain_block_error_invalid" }, 422);
+  }
+  // Blocking our own domain would hide every local account from this caller —
+  // home timeline, mentions and the call policy all consult `domain_blocks` —
+  // with nothing on screen to explain why. `blockDomain`, the Guardian's
+  // instance-wide variant, has always refused this case.
+  if (domain === getDomain(env).toLowerCase()) {
+    return json(
+      { error: "You cannot block your own instance.", error_code: "domain_block_error_own_instance" },
+      422
+    );
+  }
 
   await createDomainBlock(env.DB, generateId(), actor.id, domain);
   return json({}, 200);
@@ -39,14 +61,16 @@ export async function DELETE(request: NextRequest): Promise<Response> {
   if (!actor) return unauthorized();
 
   const url = new URL(request.url);
-  let domain = url.searchParams.get("domain")?.trim().toLowerCase();
-  if (!domain) {
+  let raw = url.searchParams.get("domain") ?? undefined;
+  if (!raw) {
     try {
-      const body = await request.json() as { domain?: string };
-      domain = body.domain?.trim().toLowerCase();
+      raw = ((await request.json()) as { domain?: string }).domain;
     } catch { /* no body */ }
   }
-  if (!domain) return json({ error: "domain is required" }, 422);
+  // Normalized exactly like POST: otherwise a block stored from a URL-shaped
+  // string could never be removed again.
+  const domain = normalizeDomain(raw);
+  if (!domain) return json({ error: "domain is required", error_code: "domain_block_error_invalid" }, 422);
 
   await deleteDomainBlock(env.DB, actor.id, domain);
   return json({}, 200);

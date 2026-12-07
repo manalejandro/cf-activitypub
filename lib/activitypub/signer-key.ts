@@ -2,6 +2,8 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { deleteRemoteActorData, getActorById } from "@/lib/db";
 import { fetchAndCacheRemoteActor, lastActorFetchStatus } from "@/lib/activitypub/remote";
 import { verifySignature } from "@/lib/activitypub/security";
+import { generateId } from "@/lib/activitypub/utils";
+import { recordModeration } from "@/lib/moderation/log";
 
 interface KVLike {
   get(key: string): Promise<string | null>;
@@ -115,6 +117,23 @@ export async function purgeGoneSignerData(
   const cached = await getActorById(db, signingActorId);
   if (!cached || cached.isLocal) return false;
   await deleteRemoteActorData(db, signingActorId).catch(() => {});
+  // Same audit contract as the other paths that drop a cached account: the
+  // cascade takes its objects, follows and notifications with it, so the reason
+  // has to survive somewhere.
+  await recordModeration({ DB: db }, {
+    id: generateId(),
+    source: "system",
+    targetType: "account",
+    targetId: signingActorId,
+    action: "deleted",
+    reason: `Cuenta remota purgada de la caché: su origen respondió ${status} al resolver la clave de firma.`,
+    confidence: null,
+    model: "federation",
+    details: { stage: "gone_signer", status, username: cached.username, domain: cached.domain },
+    emailSent: false,
+    emailTo: null,
+    relatedId: null,
+  });
   return true;
 }
 

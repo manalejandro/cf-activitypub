@@ -369,6 +369,8 @@
   "blocks_add_domain": "Блокировать экземпляр",
   "blocks_instance_blocked": "Заблокированный экземпляр",
   "blocks_domain_error": "Не удалось заблокировать домен",
+  "domain_block_error_invalid": "Недопустимый домен",
+  "domain_block_error_own_instance": "Нельзя заблокировать собственный экземпляр",
   "emojis_title": "Эмодзи на заказ",
   "emojis_upload_new": "Скачать новый emoji",
   "emojis_shortcode_ph": "шорткод (например, blobaww)",

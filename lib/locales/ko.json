@@ -369,6 +369,8 @@
   "blocks_add_domain": "블록 인스턴스",
   "blocks_instance_blocked": "Blocked 인스턴스",
   "blocks_domain_error": "도메인 차단",
+  "domain_block_error_invalid": "잘못된 도메인",
+  "domain_block_error_own_instance": "자신의 인스턴스는 차단할 수 없습니다",
   "emojis_title": "사용자 정의 이모티콘",
   "emojis_upload_new": "새로운 이모티콘 업로드",
   "emojis_shortcode_ph": "단축 코드 (예 : blobaww)",

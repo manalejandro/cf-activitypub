@@ -4525,6 +4525,49 @@ export async function deleteInstanceDomainBlock(db: D1Database, domain: string):
   await db.prepare("DELETE FROM instance_domain_blocks WHERE domain = ?").bind(domain.toLowerCase()).run();
 }
 
+/**
+ * Reinstate the cached remote accounts a domain block suspended
+ * (`suspension_origin = 'domain'`). A per-account verdict — an admin's or the
+ * Guardian's own `suspendAccount`, stored as `'local'` — is not the block's to
+ * lift, so the origin must match exactly. `suspension_lifted_at` is stamped so
+ * the automatic re-suspension cooldown covers these accounts on the way back.
+ * Returns how many were reinstated.
+ */
+export async function unsuspendDomainBlockedActors(
+  db: D1Database,
+  domain: string,
+  liftedAt: string
+): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE actors
+          SET suspended = 0, suspension_origin = NULL, suspended_at = NULL,
+              suspension_lifted_at = ?, updated_at = datetime('now')
+        WHERE domain = ? AND is_local = 0 AND suspended = 1 AND suspension_origin = 'domain'`
+    )
+    .bind(liftedAt, domain.toLowerCase())
+    .run();
+  return res.meta?.changes ?? 0;
+}
+
+/**
+ * Drop the reserved instance actor's registry row for a domain, leaving every
+ * user's personal block alone: `blockDomain` is the only writer of a
+ * Guardian-scoped row, and an admin unblocking instance-wide has to let the
+ * Guardian act again if the abuse returns. Returns how many rows went.
+ */
+export async function deleteGuardianDomainBlock(db: D1Database, domain: string): Promise<number> {
+  const res = await db
+    .prepare(
+      `DELETE FROM domain_blocks
+        WHERE domain = ?
+          AND actor_id IN (SELECT id FROM actors WHERE COALESCE(reserved, 0) = 1)`
+    )
+    .bind(domain.toLowerCase())
+    .run();
+  return res.meta?.changes ?? 0;
+}
+
 export async function isInstanceDomainBlocked(db: D1Database, domain: string): Promise<boolean> {
   const row = await db
     .prepare("SELECT 1 FROM instance_domain_blocks WHERE domain = ?")

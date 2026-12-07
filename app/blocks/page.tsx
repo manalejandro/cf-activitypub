@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/Sidebar";
 import { PageLayout } from "@/components/PageLayout";
 import { getToken } from "@/lib/client-api";
-import { useLocale } from "@/lib/i18n";
+import { useLocale, translateKey } from "@/lib/i18n";
 import { invalidateBlockedAccounts } from "@/lib/streaming/blocked-accounts";
 import { Icon } from "@/components/Icon";
 import { Loading } from "@/components/Loading";
@@ -118,8 +118,10 @@ export default function BlocksPage() {
       setDomains((prev) => (prev.includes(domain) ? prev : [domain, ...prev]));
       setNewDomain("");
     } else {
-      const err = await res.json() as { error?: string };
-      setDomainError(err.error ?? t.blocks_domain_error);
+      const err = (await res.json().catch(() => null)) as { error?: string; error_code?: string } | null;
+      setDomainError(
+        translateKey(t, err?.error_code, err?.error ?? t.blocks_domain_error) ?? t.blocks_domain_error
+      );
     }
     setAddingDomain(false);
   }

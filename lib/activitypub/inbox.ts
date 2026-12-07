@@ -62,6 +62,7 @@ import { featureAuthorizationIRI, syncRemoteCollections } from "./collections";
 import { recordInstanceInboundActivity } from "./instances";
 import { relayForActor, relayMatchesFollowAnswer, acceptedRelayForSigner } from "./relays";
 import { evaluateReportWithAI } from "@/lib/moderation/reportAI";
+import { recordModeration } from "@/lib/moderation/log";
 import { evaluateCallPermission } from "@/lib/calls/policy";
 import { buildCallNotification, updateCallNotificationStatus } from "@/lib/calls/notifications";
 import {
@@ -1922,6 +1923,24 @@ async function handleDelete(activity: APActivity, ctx: InboxContext): Promise<vo
     const self = await getActorById(ctx.db, objectId);
     if (self && !self.isLocal) {
       await deleteRemoteActorData(ctx.db, objectId);
+      // Audited like every other path that drops a cached account: the purge
+      // cascades objects, follows and notifications, and an unlogged deletion
+      // leaves an investigation with a missing row and no way to tell what
+      // removed it.
+      await recordModeration({ DB: ctx.db }, {
+        id: generateId(),
+        source: "system",
+        targetType: "account",
+        targetId: objectId,
+        action: "deleted",
+        reason: "Cuenta remota eliminada en su origen (Delete{Actor}); copia en caché purgada.",
+        confidence: null,
+        model: "federation",
+        details: { stage: "remote_delete", username: self.username, domain: self.domain },
+        emailSent: false,
+        emailTo: null,
+        relatedId: null,
+      });
     }
     return;
   }
@@ -2908,13 +2927,6 @@ async function handleCallOffer(activity: APActivity, ctx: InboxContext): Promise
   const callType = callTypeFromOffer(obj.callType);
   const offerSdp = typeof obj.sdp === "string" ? obj.sdp : "";
   if (!offerSdp) return;
-
-  // A blocked (or domain-blocked) caller must not ring the callee's overlay
-  // nor write call sessions into KV.
-  if (await isActorBlockedBy(ctx.db, callee.id, callerIRI)) {
-    await sendCallActivity(ctx, "CallReject", callerIRI, callId, { reason: "blocked" });
-    return;
-  }
 
   const callerActor = await getActorById(ctx.db, callerIRI);
   const callerAcct = callerActor

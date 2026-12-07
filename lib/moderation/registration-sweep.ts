@@ -1,4 +1,5 @@
-import type { D1Database, SendEmail } from "@cloudflare/workers-types";
+// `SendEmail` stays ambient — see the note in account-expiration.ts.
+import type { D1Database } from "@cloudflare/workers-types";
 import { emailDomain, isBlockedEmailDomain, registrationBlockedEmailDomains } from "@/lib/constants";
 import { generateId } from "@/lib/activitypub/utils";
 import { recordModeration } from "@/lib/moderation/log";
@@ -6,6 +7,7 @@ import type { ModerationKV } from "./util";
 import { sendAdminAlertEmail } from "@/lib/email";
 import { learnFromSuspension } from "./learn";
 import { COOLDOWN_WHERE_SQL, cooldownCutoffBound } from "./cooldown";
+import { rejectAccount } from "./actions";
 
 /**
  * Registration hygiene sweep.
@@ -142,6 +144,12 @@ export async function sweepAbusiveRegistrations(env: RegistrationSweepEnv): Prom
   }
 
   // ── Deletions: never-confirmed accounts with no sign of life ─────────────
+  // The suspension cooldown applies here too, and it matters more than in the
+  // two queries above: a lift leaves the account at `suspended = 0`, which is
+  // exactly what this predicate requires. Without the grace period the sweep
+  // would permanently delete, on its next tick, the very account a moderator
+  // had just declared a false positive — the cooldown only stopped the milder
+  // re-suspension and thereby opened the way to the destructive one.
   const purgeDays = Number(env.UNVERIFIED_ACCOUNT_PURGE_DAYS ?? DEFAULT_UNVERIFIED_PURGE_DAYS);
   if (Number.isFinite(purgeDays) && purgeDays > 0) {
     const stale = await env.DB
@@ -151,31 +159,28 @@ export async function sweepAbusiveRegistrations(env: RegistrationSweepEnv): Prom
            AND COALESCE(reserved, 0) = 0
            AND datetime(created_at) < datetime('now', ?)
            AND statuses_count = 0 AND followers_count = 0 AND following_count = 0
+           ${COOLDOWN_WHERE_SQL}
          LIMIT ?`
       )
-      .bind(`-${purgeDays} days`, MAX_DELETIONS)
+      .bind(`-${purgeDays} days`, cutoff, MAX_DELETIONS)
       .all<{ id: string; username: string }>();
 
     for (const row of stale.results) {
-      await env.DB.prepare("DELETE FROM oauth_tokens WHERE actor_id = ?").bind(row.id).run();
-      await env.DB.prepare("DELETE FROM activities WHERE actor_id = ?").bind(row.id).run();
-      await env.DB.prepare("DELETE FROM actors WHERE id = ?").bind(row.id).run();
-      result.deleted += 1;
-      result.usernames.push(row.username);
-      await recordModeration(env, {
-        id: generateId(),
-        source: "heuristic",
-        targetType: "account",
-        targetId: row.id,
-        action: "deleted",
+      // Through the shared rejection primitive, not a hand-rolled delete: it
+      // tells the owner by email, cleans the tables that have no FK cascade
+      // and writes the audit entry. This loop used to issue the DELETEs itself,
+      // so an account vanished without its owner ever hearing about it.
+      const outcome = await rejectAccount(env, {
+        actorId: row.id,
         reason: `Unconfirmed account removed after ${purgeDays} days.`,
+        source: "heuristic",
         confidence: "high",
         model: "heuristic",
-        details: { username: row.username },
-        emailSent: false,
-        emailTo: null,
-        relatedId: null,
+        details: { username: row.username, purgeDays, stage: "unverified_purge" },
       });
+      if (!outcome.applied) continue;
+      result.deleted += 1;
+      result.usernames.push(row.username);
     }
   }
 

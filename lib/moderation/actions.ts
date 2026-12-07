@@ -10,7 +10,7 @@ import { generateId, actorIRI } from "@/lib/activitypub/utils";
 import { broadcastActorState } from "@/lib/activitypub/actor-update";
 import { broadcastAccountUpdate, type DONamespace } from "@/lib/streaming/broadcast";
 import { generateKeyPair } from "@/lib/activitypub/security";
-import { createActor, getActorById, getActorByUsername, getObjectById, deleteOAuthTokensForActor, restoreSuspendedContent } from "@/lib/db";
+import { createActor, getActorById, getActorByUsername, getObjectById, deleteOAuthTokensForActor, restoreSuspendedContent, createInstanceDomainBlock } from "@/lib/db";
 import { sendModerationNoticeEmail, type ModerationNoticeAction } from "@/lib/email";
 import { notify, type NotifyEnv } from "@/lib/notify";
 import { recordModeration, hadAction, type ModerationSource } from "./log";
@@ -230,10 +230,13 @@ export async function rejectAccount(env: ModerationEnv, opts: ActionBase & { act
 
   const emailSent = await notifyAccountOwner(env, actor, "rejected", reason ?? "Su registro no cumple las normas de la instancia.");
 
-  // oauth_tokens has no FK cascade: without this delete, an issued token row
-  // would survive the actor and come back to life if the same username
-  // re-registers (actor ids are deterministic IRIs).
+  // `oauth_tokens` and `activities` have no FK cascade: without these deletes an
+  // issued token row would survive the actor and come back to life if the same
+  // username re-registers (actor ids are deterministic IRIs), and the account's
+  // AP dedup rows would linger with no owner. `moderation_log` deliberately
+  // stays — the rejection below is the audit trail for this delete.
   await deleteOAuthTokensForActor(env.DB, actorId);
+  await env.DB.prepare("DELETE FROM activities WHERE actor_id = ?").bind(actorId).run();
   await env.DB.prepare("DELETE FROM actors WHERE id = ?").bind(actorId).run();
   const m = meta(opts, SYSTEM);
   await recordModeration(env, {
@@ -595,15 +598,36 @@ export async function blockDomain(env: ModerationEnv, opts: ActionBase & { domai
       .bind(generateId(), guardianId, normalized)
       .run();
   }
+  // The row above is scoped to the Guardian, and every query that consults
+  // `domain_blocks` does so per viewer — so on its own it hid nothing, accounts
+  // arriving from the domain afterwards were served normally, and no admin
+  // surface listed or removed it. The instance-wide block is what drops inbound
+  // activity, filters the domain out of every public surface (new arrivals
+  // included) and gives admins one place to reverse the decision; the
+  // `private_comment` records who asked for it.
+  await createInstanceDomainBlock(env.DB, {
+    domain: normalized,
+    severity: "suspend",
+    rejectMedia: true,
+    rejectReports: true,
+    privateComment: `Guardian: ${reason ?? "Dominio bloqueado por abuso recurrente."}`.slice(0, 500),
+    publicComment: null,
+    obfuscate: false,
+    createdAt: new Date().toISOString(),
+  });
 
   // Suspend cached remote accounts from the blocked domain so their content stops flowing.
   // Deliberately no `learnFromSuspension` here: a domain block is an
   // instance-level policy decision, not per-account confirmed abuse — teaching
   // the Guardian "everything from this domain is abuse" would poison the
   // memory and auto-action unrelated content that merely looks similar.
+  // `'domain'` and not `'local'`: this is a visibility policy an admin can
+  // lift, and the inactivity purge must not read it as a per-account verdict
+  // and delete the accounts a month later. Lifting happens in
+  // `unsuspendDomainBlockedActors`, wired to the admin unblock route.
   await env.DB
     .prepare(
-      `UPDATE actors SET suspended = 1, suspension_origin = 'local',
+      `UPDATE actors SET suspended = 1, suspension_origin = 'domain',
          suspended_at = COALESCE(suspended_at, ?), updated_at = datetime('now') WHERE domain = ? AND is_local = 0`
     )
     .bind(new Date().toISOString(), normalized)

@@ -4511,7 +4511,8 @@
                   "properties": {
                     "ok": {
                       "type": "boolean"
-                    }
+                    },
+                    "restored": {}
                   }
                 }
               }
@@ -4576,7 +4577,8 @@
                   "properties": {
                     "ok": {
                       "type": "boolean"
-                    }
+                    },
+                    "restored": {}
                   }
                 }
               }

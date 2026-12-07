@@ -15,7 +15,11 @@
  * removed by a background sweep.
  */
 
-import type { D1Database, Queue, SendEmail } from "@cloudflare/workers-types";
+// `SendEmail` is deliberately NOT imported: the package copy and the ambient
+// global have drifted (their `EmailMessage.raw` is a different `ReadableStream`
+// each), and `lib/email.ts` declares the ambient one — importing it here made
+// every `env.EMAIL` hand-off a type error.
+import type { D1Database, Queue } from "@cloudflare/workers-types";
 import { getInstanceSetting, getActorById, deleteRemoteActorData } from "@/lib/db";
 import { deleteLocalAccount, type DeletionR2 } from "@/lib/account-deletion";
 import { sendAccountExpiryWarningEmail } from "@/lib/email";
@@ -260,12 +264,15 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
   // re-fetch a hollow actor — every cached post gone, `statuses_count` back to
   // 0, and each local follower silently unfollowed with nothing re-sending the
   // Follow. A NULL origin predates the column (the upgrade script stamped those
-  // 'local'), so it stays purgeable.
+  // 'local'), so it stays purgeable. `'domain'` is excluded too: a domain block
+  // is a visibility policy an admin can lift at any time, and purging on the
+  // inactivity clock would turn unblocking the domain into a permanent loss —
+  // `/admin/instances` purge is the deliberate path for that.
   const purgeableRemote = await env.DB
     .prepare(
       `SELECT id, username, domain FROM actors
        WHERE is_local = 0 AND suspended = 1 AND COALESCE(memorial, 0) = 0
-         AND COALESCE(suspension_origin, 'local') <> 'remote'
+         AND COALESCE(suspension_origin, 'local') NOT IN ('remote', 'domain')
          AND suspended_at IS NOT NULL
          AND datetime(suspended_at) <= datetime(?)
        ORDER BY suspended_at ASC LIMIT ?`

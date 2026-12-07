@@ -15,7 +15,7 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
-import { isBlocked } from "@/lib/db";
+import { isActorBlockedBy } from "@/lib/db";
 import type { CallType } from "@/lib/types/call";
 
 /**
@@ -135,12 +135,18 @@ export interface CallPermissionInput {
  * override; the media permission comes before the reachability policy so the
  * caller learns "video calls are off" rather than "ask first" for a call that
  * would be refused anyway.
+ *
+ * The block check is `isActorBlockedBy`, not `isBlocked`: it covers the whole
+ * instance the caller belongs to, which is what every other "may this account
+ * reach me" gate uses (DMs, mentions, quotes, notifications). Callers used to
+ * ring through a domain block, and the federated path had to carry its own
+ * duplicate pre-check to compensate.
  */
 export async function evaluateCallPermission(input: CallPermissionInput): Promise<CallPermissionResult> {
   const { db, kv, calleeId, callerId, callType } = input;
 
   if (input.callerSilenced) return { result: "denied", reason: "silenced" };
-  if (await isBlocked(db, calleeId, callerId)) return { result: "denied", reason: "blocked" };
+  if (await isActorBlockedBy(db, calleeId, callerId)) return { result: "denied", reason: "blocked" };
 
   const prefs = input.prefs ?? (await getCallPreferences(db, calleeId));
   if (!callMediaAllowed(prefs, callType)) return { result: "denied", reason: "media_disabled" };

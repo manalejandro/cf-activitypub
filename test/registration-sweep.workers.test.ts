@@ -184,4 +184,60 @@ describe("registration sweep", () => {
     expect(result.deleted).toBe(0);
     expect(await usernames(db)).toEqual(["never"]);
   });
+
+  it("does not delete a stale unverified account whose suspension was just lifted", async () => {
+    const id = await seedActor(db, { username: "never", email: "never@example.com", createdAt: daysAgo(30) });
+    await db.prepare("UPDATE actors SET suspension_lifted_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+
+    const result = await sweep();
+
+    // A lift leaves the account at `suspended = 0`, which is exactly what the
+    // deletion predicate requires: without the cooldown here, the grace period
+    // would shield the account from a mere re-suspension only to hand it to a
+    // permanent delete on the very next tick.
+    expect(result.deleted).toBe(0);
+    expect(await usernames(db)).toEqual(["never"]);
+  });
+
+  it("deletes it once SUSPENSION_COOLDOWN_DAYS=0", async () => {
+    const id = await seedActor(db, { username: "never", email: "never@example.com", createdAt: daysAgo(30) });
+    await db.prepare("UPDATE actors SET suspension_lifted_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+
+    const result = await sweep({ SUSPENSION_COOLDOWN_DAYS: "0" });
+
+    expect(result.deleted).toBe(1);
+    expect(await usernames(db)).toEqual([]);
+  });
+
+  it("tells the owner and cleans the tables that do not cascade", async () => {
+    const sent: { to: string; subject: string; text: string }[] = [];
+    const stale = await seedActor(db, { username: "never", email: "never@example.com", createdAt: daysAgo(30) });
+    await seedToken(db, stale);
+    await db
+      .prepare("INSERT INTO activities (id, type, actor_id) VALUES ('act1', 'Create', ?)")
+      .bind(stale)
+      .run();
+
+    const result = await sweep({
+      EMAIL: { send: async (m: { to: string; subject: string; text: string }) => { sent.push(m); } },
+      FROM_EMAIL: "noreply@cf-ap.com",
+      INSTANCE_TITLE: "Test",
+      INSTANCE_URL: "https://cf-ap.com",
+    });
+
+    expect(result.deleted).toBe(1);
+    // The sweep used to issue the DELETEs itself: the account vanished and its
+    // owner was never told.
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("never@example.com");
+    // Neither table has a FK to actors, so both need an explicit delete.
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM oauth_tokens").bind().first<{ n: number }>())?.n).toBe(0);
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM activities").bind().first<{ n: number }>())?.n).toBe(0);
+    const logged = await db
+      .prepare("SELECT action, details FROM moderation_log WHERE target_id = ?")
+      .bind(stale)
+      .first<{ action: string; details: string }>();
+    expect(logged?.action).toBe("rejected");
+    expect(logged?.details).toContain("unverified_purge");
+  });
 });

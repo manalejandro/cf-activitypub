@@ -369,6 +369,8 @@
   "blocks_add_domain": "块实例",
   "blocks_instance_blocked": "被阻断的案例",
   "blocks_domain_error": "块域失败",
+  "domain_block_error_invalid": "无效的域名",
+  "domain_block_error_own_instance": "无法屏蔽自己的实例",
   "emojis_title": "自定义emojis",
   "emojis_upload_new": "上传新emoji",
   "emojis_shortcode_ph": "短码( 如 blobaww)",

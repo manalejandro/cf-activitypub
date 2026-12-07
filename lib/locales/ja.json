@@ -369,6 +369,8 @@
   "blocks_add_domain": "ブロックインスタンス",
   "blocks_instance_blocked": "ブロックされたインスタンス",
   "blocks_domain_error": "ドメインをブロックできない",
+  "domain_block_error_invalid": "無効なドメイン",
+  "domain_block_error_own_instance": "自分のインスタンスはブロックできません",
   "emojis_title": "カスタム絵文字",
   "emojis_upload_new": "新しい emoji をアップロードする",
   "emojis_shortcode_ph": "ショートコード(blobawwなど)",

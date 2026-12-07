@@ -369,6 +369,8 @@
   "blocks_add_domain": "Blockinstanz",
   "blocks_instance_blocked": "Blockierte Instanz",
   "blocks_domain_error": "Keine Domain blockieren",
+  "domain_block_error_invalid": "Ungültige Domain",
+  "domain_block_error_own_instance": "Die eigene Instanz kann nicht blockiert werden",
   "emojis_title": "Benutzerdefinierte Emojis",
   "emojis_upload_new": "Upload neuer Emoji",
   "emojis_shortcode_ph": "shortcode (z. b. blobaww)",
