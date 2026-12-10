@@ -81,7 +81,7 @@ async function seedActivity(id: string, published: string, actorId = REMOTE): Pr
 
 /**
  * The bindings object is writable in the test runtime, but an operator running
- * the suite on a configured instance has DB_RETENTION_* in wrangler.toml: the
+ * the suite on a configured instance has DB_RETENTION_* in .dev.vars: the
  * "disabled" path is exercised by clearing them and restoring them afterwards.
  */
 function clearRetentionBindings(): () => void {
@@ -429,7 +429,7 @@ describe("storage retention", () => {
 
     // With the variable set, the manual pass runs and lands in the audit log.
     // (The bindings object is writable in the test runtime; the production
-    // values come from wrangler.toml.)
+    // values come from .dev.vars.)
     const bindings = env as unknown as Record<string, string>;
     bindings.DB_RETENTION_DAYS = "30";
     const run = await postStorage(request());

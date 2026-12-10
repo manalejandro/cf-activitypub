@@ -13,7 +13,7 @@ import { countHit } from "@/lib/rate-limit";
  * single-threaded input guarantee.
  *
  * Wire-up: `[[durable_objects]] class_name = "RateLimitDO"` + a `RATE_LIMIT`
- * binding in wrangler.toml (plus its migration entry). Without the binding,
+ * binding in cloudflare.config.ts (plus its migration entry). Without the binding,
  * `atomicRateLimit` (lib/rate-limit.ts) falls back to the KV counter, so the
  * code is deployable before the configuration lands.
  */

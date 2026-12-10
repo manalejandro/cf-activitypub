@@ -5,7 +5,7 @@ import { applyTestSchema } from "./helpers/db";
 
 /**
  * Integration tests on the real Workers runtime: the bindings come from
- * wrangler.toml through Miniflare, so D1 here is actual SQLite with the schema
+ * cloudflare.config.ts through Miniflare, so D1 here is actual SQLite with the schema
  * applied verbatim (no node:sqlite shim).
  */
 beforeAll(async () => {
@@ -59,7 +59,7 @@ describe("D1 binding", () => {
 });
 
 describe("KV and R2 bindings", () => {
-  it("exposes the wrangler.toml vars", () => {
+  it("exposes the .dev.vars values", () => {
     expect(env.INSTANCE_URL).toBe("https://cf-ap.com");
   });
 

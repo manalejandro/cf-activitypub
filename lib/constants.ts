@@ -3,7 +3,7 @@
 // compositors, so a limit is never hardcoded in two places that can drift.
 //
 // Every limit can be overridden at runtime with a Cloudflare [vars] entry whose
-// name matches the constant (e.g. `MAX_STATUS_CHARS = "1000"` in wrangler.toml).
+// name matches the constant (e.g. `MAX_STATUS_CHARS = "1000"` in cloudflare.config.ts).
 // Server code resolves the effective values with resolveLimits(env); client
 // components read the same values via /api/v1/instance (see lib/limits-client).
 

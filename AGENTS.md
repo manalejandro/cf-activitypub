@@ -2,7 +2,7 @@
 
 # This is NOT the Next.js toolchain you know
 
-The app runs on **vinext** (Cloudflare's reimplementation of the Next.js API on Vite), not on the Next.js compiler: `vite dev` / `vite build` / `vinext-cloudflare deploy` replace `next dev` / `next build` / OpenNext, and the app executes inside workerd in dev and production. Keep using the Next.js 16 public API (`next/*` imports, App Router conventions), but read `npx vinext check` / https://vinext.dev/docs/reference/differences before assuming an internal or a newer experimental feature behaves like Next.js.
+The app runs on **vinext** (Cloudflare's reimplementation of the Next.js API on Vite), not on the Next.js compiler: `cf dev` / `cf build` / `cf deploy` (which delegate to `vite`) replace `next dev` / `next build` / OpenNext, and the app executes inside workerd in dev and production. Keep using the Next.js 16 public API (`next/*` imports, App Router conventions), but read `npx vinext check` / https://vinext.dev/docs/reference/differences before assuming an internal or a newer experimental feature behaves like Next.js.
 
 <!-- END:vinext-agent-rules -->
 
@@ -16,8 +16,9 @@ A Mastodon-compatible ActivityPub server running entirely on Cloudflare Workers 
 - **No `next` dependency**: `next/*` resolves to vinext's shims at build time (`vinext/dist/shims/public-shim-map.json`); types come from `vinext/types` via the generated `next-env.d.ts` (never edit it by hand). Tests apply the same mapping (`NEXT_SHIMS` in `vitest.config.mts`) — a new `next/*` import must be added there or tests fail to resolve it. `eslint.config.mjs` inlines the old `eslint-config-next` rules (that package needs the Next compiler).
 - **`src/worker.ts` is excluded from the main tsconfig** — validate it with `npx tsc -p tsconfig.worker.json --noEmit`.
 - **Workers runtime**: no Node-only globals (stay portable even with `nodejs_compat`). Bindings via `import { env } from "cloudflare:workers"` — never `process.env`.
-- **No secrets in git.** `wrangler.toml` holds public vars/bindings/resource IDs; secrets go through `wrangler secret put`. `.env.example` is the reference of every variable and its default: copy to `.env` to change dev **and deploy** — the `dotenvIntoWorkerVars` plugin (`vite.config.ts`, a `buildApp` post-hook) merges `.env` into `dist/server/wrangler.json` after the build and **fails the build** if the config is missing or `INSTANCE_URL` is absent/localhost (the Cloudflare Vite plugin only fills names wrangler.toml's `[vars]` lacks, and wrangler.toml has no `[vars]`, so a skipped merge would deploy a worker federating as `http://localhost:3000`). **`.dev.vars` is DEV-only**: neither `loadDotenv` (which the build merge uses) nor `wrangler versions upload` reads it, so a value only there never reaches the deployed worker. Secrets are never copied (`*_SECRET`/`*_TOKEN`/`*_PRIVATE_KEY`/`*_API_KEY`/`*_PASSWORD`/`CALLS_TURN_KEY_ID` are skipped with a warning). `npm run check:env` keeps the reference complete.
-- **Validate before finishing**: `npx tsc --noEmit && npx tsc -p tsconfig.worker.json --noEmit && npx eslint . && npx vitest run && npm run check:env && npm run check:openapi`. After adding/removing routes or touching `vite.config.ts`/`wrangler.toml`/`src/worker.ts`, also `npx vite build`.
+- **The project runs on the Cloudflare CLI (`cf`), not Wrangler.** Config is `cloudflare.config.ts` (typed, `cf/config` builders); Wrangler and `wrangler.toml` are gone. `@cloudflare/vite-plugin` must be **2.x** — `cf dev/build/deploy` refuse 1.x, and 2.x no longer depends on Wrangler. **Plain variables must be declared as `bindings.text()`**: unlike Wrangler, cf does not turn `.env`/`.dev.vars` into worker vars (those files only feed secrets), so `scripts/worker-vars.ts` reads the documented names and the config declares them — otherwise `env.INSTANCE_URL` is undefined in dev and `getBaseUrl()` falls back to localhost. In mode `test` only `.dev.vars` is read (the dev/test values); `.env` holds the deployment ones (`MEDIA_CACHE_ENABLED=false` there would make `enqueueMediaCache` a no-op under every test).
+- **No secrets in git.** `cloudflare.config.ts` holds public vars/bindings/resource IDs; secrets go through `cf workers secrets update <NAME> --worker cf-ap`. `.env.example` is the reference of every variable and its default: copy to `.env` to change dev **and deploy** — the `dotenvIntoWorkerVars` plugin (`vite.config.ts`, a `buildApp` post-hook) merges `.env` into the emitted Build Output (`.cloudflare/output/v1/workers/<name>/worker.config.json`, where a variable is a `{type:"text",value}` entry in `env`) after the build and **fails the build** if the config is missing, a documented name collides with a real binding, or `INSTANCE_URL` is absent/localhost (a skipped merge would deploy a worker federating as `http://localhost:3000`). Secrets are never copied (`*_SECRET`/`*_TOKEN`/`*_PRIVATE_KEY`/`*_API_KEY`/`*_PASSWORD`/`CALLS_TURN_KEY_ID` are skipped with a warning). `npm run check:env` keeps the reference complete.
+- **Validate before finishing**: `npx tsc --noEmit && npx tsc -p tsconfig.worker.json --noEmit && npx eslint . && npx vitest run && npm run check:env && npm run check:openapi`. After adding/removing routes or touching `vite.config.ts`/`cloudflare.config.ts`/`src/worker.ts`, also `npm run build` and `npx cf deploy --dry-run` (builds and validates without uploading or needing credentials).
 - **API docs**: `npm run generate:openapi` (runs on predev/prebuild/prepreview/predeploy); `npm run check:openapi` fails on a stale committed spec. The generator scans `app/**/route.ts` (paths/methods/tags/query params/bodies/leading comment), infers security from the handlers (admin paths and any handler that resolves the caller and rejects a missing one are locked; delegating/re-exported handlers inherit the target's guard; login/registration/public timelines/signed inboxes stay public), and builds response schemas from the TypeScript types (`lib/types/index.ts` + serializer return types). It reads the **raw source, comments included**: don't write an `if (!actor) … unauthorized()` shape literally in a comment, and don't put a comment **inside a returned object literal** — the property inference stops at it and the documented response schema loses every field after it. `lib/__tests__/openapi.test.ts` pins it.
 
 ## Commands
@@ -27,17 +28,17 @@ npm run dev          # vite dev inside workerd with the real CF bindings (Minifl
 npm run check:env    # every variable documented in .env.example
 npm run test         # vitest (test:unit / test:workers filter by project)
 npm run lint         # eslint
-npm run build        # vite build (dist/)
-npm run preview      # vite build + vite preview (local CF runtime)
-npm run deploy       # vinext-cloudflare deploy
-npm run db:migrate   # apply lib/db/schema.sql to the remote D1
-node scripts/upgrade-schema.mjs [--local]   # idempotent upgrade for live instances
+npm run build        # cf build → vite build (.cloudflare/output/v1/)
+npm run preview      # cf build + vite preview (local CF runtime)
+npm run deploy       # cf deploy (--dry-run to validate without uploading)
+npm run db:migrate   # apply lib/db/schema.sql to the remote D1 (needs CF_D1_DATABASE_ID)
+CF_D1_DATABASE_ID=<uuid> node scripts/upgrade-schema.mjs [--local]   # idempotent upgrade
 ```
 
-Wrangler needs the D1 name explicitly and `--file=` is broken in this environment — one statement per `--command=`, batches via `scripts/upgrade-schema.mjs`:
+**cf identifies D1 by UUID, never by name** (`cf d1 list`), and has no `--file`: the SQL travels in `--sql=`. Use the `--sql=…` form — a value starting with `--` (a SQL comment) is otherwise parsed as a flag. `cf d1 query` is remote-only; `cf d1 raw … --local` is the local simulation. Both answer the same `[{results, success, meta}]` JSON Wrangler used, so the scripts' parsing is unchanged. Batches go through `scripts/upgrade-schema.mjs`:
 
 ```bash
-npx wrangler d1 execute <db> --remote --json --command="EXPLAIN QUERY PLAN SELECT ..."
+npx cf d1 query "$CF_D1_DATABASE_ID" --sql="EXPLAIN QUERY PLAN SELECT ..."
 ```
 
 ## Architecture
@@ -55,12 +56,12 @@ npx wrangler d1 execute <db> --remote --json --command="EXPLAIN QUERY PLAN SELEC
 | Streaming / WebRTC Durable Objects | `lib/streaming/` (exported by `src/worker.ts`) |
 | i18n (10 locales) | `lib/locales/*.json` + `lib/i18n.tsx` |
 | Instance brand context | `lib/instance-context.tsx` |
-| Worker entry (wrangler `main`) | `src/worker.ts` |
+| Worker entry (`entrypoint` in cloudflare.config.ts) | `src/worker.ts` |
 | Proxy (Next.js 16 middleware) / rewrites | `proxy.ts` |
 | Migrations + idempotent upgrade | `scripts/*.sql` · `scripts/upgrade-schema.mjs` |
 | Limits (env-overridable) | `lib/constants.ts` (`resolveLimits`) |
 
-### Bindings (`wrangler.toml` → `lib/types/env.ts`)
+### Bindings (`cloudflare.config.ts` → `lib/types/env.ts`)
 
 `DB` (D1) · `KV` (cache/markers) · `R2` (media) · `DELIVERY_QUEUE` (AP fan-out + DLQ) · `TIMELINE_STREAM`, `CALL_SIGNALING` (DOs) · `RATE_LIMIT` (optional DO; `atomicRateLimit` falls back to KV without it) · `AI` · `VECTORIZE` (optional) · `EMAIL`. Cron `* * * * *` runs maintenance + Guardian patrol.
 
@@ -259,7 +260,7 @@ import { json, notFound, unauthorized, badRequest } from "@/lib/cf";
 
 ## Testing
 
-- Two Vitest projects in `vitest.config.mts`: **`unit`** (jsdom, tests under `lib/**`: components, pure logic, route handlers with mocked bindings) and **`workers`** (`test/**/*.workers.test.ts`, inside workerd via `@cloudflare/vitest-plugin` with the real bindings from `wrangler.toml` through Miniflare). `npx vitest run` runs both; `--project` filters.
+- Two Vitest projects in `vitest.config.mts`: **`unit`** (jsdom, tests under `lib/**`: components, pure logic, route handlers with mocked bindings) and **`workers`** (`test/**/*.workers.test.ts`, inside workerd via `@cloudflare/vitest-plugin` with `config: true` — the real bindings from `cloudflare.config.ts` through Miniflare, and the `.dev.vars` values (mode `test`). `config` and `wrangler` are mutually exclusive options). `npx vitest run` runs both; `--project` filters.
 - **Anything touching D1/KV/R2 belongs in `workers`**: storage is isolated per test file — `beforeAll(applyTestSchema())` applies `lib/db/schema.sql` once, `beforeEach(resetTestDatabase()/resetTestStorage())` gives a clean slate (`test/helpers/db.ts`). The schema is split by Wrangler's own SQL splitter in the config and injected as `TEST_SCHEMA`.
 - Workers tests import `env` from `cloudflare:workers` (typed via the `Cloudflare.Env` augmentation in `test/env.d.ts`) and call route handlers directly. `test/worker.ts` re-exports the DO classes (src/worker.ts imports the vinext handler, which only exists after a build); the assets directory is overridden so tests run on a fresh clone without a build; the project runs serially (`fileParallelism: false`). AI/Vectorize have no local simulator (Miniflare warns on every run — expected): `test/setup-workers.ts` mocks the vector memory project-wide (merely reading `env.VECTORIZE` raises the stub's rejection), under both the alias and the relative specifier.
 - Unit tests mock their module graph with `vi.mock` + `vi.hoisted` (`safeFetch`, `@/lib/streaming/broadcast`, `@/lib/push`); API-route unit tests mock the `cloudflare:workers` `env` — jsdom maps the specifier to `test/stubs/cloudflare-workers.ts` via a `resolveId` plugin (plain aliases lose to Vite's externalization) and `vi.mock("cloudflare:workers", () => ({ get env() { return mocks.env; } }))` swaps bindings per test. **When a route starts importing a new symbol from a mocked module, add it to the mock factory** (vitest fails with "No export is defined on the mock"). Real behaviour (constraints, cascades, triggers, R2, KV) is covered in the workers project.
@@ -268,9 +269,9 @@ import { json, notFound, unauthorized, badRequest } from "@/lib/cf";
 ## Gotchas that have bitten before
 
 - **`app/.well-known/**` is a dot-directory: TypeScript's `include` globs skip it.** A handler there compiles and ships with undefined references and only production finds out. `tsconfig.json` lists `app/.well-known/**/*.ts` explicitly **after** the generic globs — keep that line when the includes change. ESLint traverses it but `no-undef` is off for TS: lint is not a substitute for `tsc`. Guard: ESLint's `no-restricted-globals` rejects the DOM globals (`status`, `name`, `origin`, `top`, `event`, `window`, `navigator`…) in every server surface (`app/**/route.ts`, `src/**`, `proxy.ts`, `lib/**`), with client-side modules exempted one by one — a new file must be added deliberately.
-- `wrangler.toml`'s `assets.directory` is the **build output** (`dist/client`). `vite build` emits `dist/client` + `dist/server` and writes `dist/server/wrangler.json` — the config `vinext-cloudflare deploy` actually ships; keep both in sync (`not_found_handling = "none"` keeps the worker answering every route).
+- **cf has no `assets.directory`**: with the Vite plugin the assets are the client build output, copied into `.cloudflare/output/v1/workers/<name>/assets`. `assets` in the config only controls runtime routing (`notFoundHandling: "none"` keeps the worker answering every route). The deployable artifact is the whole `.cloudflare/output/v1/` directory — `cf deploy --prebuilt` ships it without rebuilding.
 - `proxy.ts` (Next.js 16's renamed middleware; vinext accepts `proxy` or `default` exports) only imports `next/server` — it runs inside the same Worker as the app. No matcher means it covers every dynamic route (static assets are served by Workers Assets first); matcher patterns must survive vinext's safety parser (no lookahead regexes). It also rejects non-multipart mutation bodies over 2 MB by declared `Content-Length`.
-- `src/worker.ts` is wrangler's `main`: wraps the vinext handler (`vinext/server/fetch-handler`), exports the DO classes, and adds the queue consumer (incl. DLQ), the WebSocket upgrades (`/api/v1/streaming`, `/api/v1/calls/:id/ws`), the Guardian agent route and the cron. Intercept those **before** `handler.fetch`.
+- `src/worker.ts` is the config's `entrypoint`: wraps the vinext handler (`vinext/server/fetch-handler`), exports the DO classes, and adds the queue consumer (incl. DLQ), the WebSocket upgrades (`/api/v1/streaming`, `/api/v1/calls/:id/ws`), the Guardian agent route and the cron. Intercept those **before** `handler.fetch`.
 - **Never reference DOM globals in Workers code** (`status`, `name`, `origin`, `top`, `event`…): with `lib.dom` in tsconfig, `tsc` stays green but runtime throws `ReferenceError` — and a surrounding `try/catch` swallows it silently (a `status` typo made `broadcastObjectDelete` skip every list channel for months). Prefer `obj.visibility`, never bare `status`.
 - **Ambient vs imported Cloudflare types drift**: `worker-configuration.d.ts` references the ambient globals while explicit `@cloudflare/workers-types` imports resolve to the package copy, and a types release made them structurally incompatible (`Headers.getAll`, generic `RequestInfo`). Shared helpers take **structural** parameters instead (`WaitUntilContext` in page-cache, the rate-limit namespace, `OrphanUploadBucket`) so they type-check in every tsconfig. **`SendEmail` is the one type that must never be imported**: its two copies disagree on `EmailMessage.raw`'s `ReadableStream`, so a module that imports it cannot hand `env.EMAIL` to `lib/email.ts` (which declares the ambient one) nor receive it from `lib/types/env.ts`. Use the ambient global — `account-expiration.ts` and `registration-sweep.ts` each carried the import and produced 4 of the repo's only `tsc` errors.
 - `serializeAccount.url` is the **human profile** for a remote account (`https://domain/@user`) and `uri` the ActivityPub id (Mastodon semantics): the remote badge and "view original" must open `url` (the actor id answers JSON on most servers).

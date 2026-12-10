@@ -13,7 +13,7 @@
  *  - entries expire (7 days for attachments, 30 for profiles by default) and
  *    the cache is trimmed to a byte budget, oldest first.
  *
- * Everything is controlled by env vars (see `resolveLimits` and wrangler.toml):
+ * Everything is controlled by env vars (see `resolveLimits` and cloudflare.config.ts):
  * MEDIA_CACHE_ENABLED, _DAYS, _PROFILE_DAYS, _MAX_BYTES, _MAX_OBJECT_BYTES,
  * _FETCH_BATCH, _USER_AGENTS.
  */

@@ -111,12 +111,16 @@ describe("detectSpamDomains proportional threshold", () => {
 });
 
 describe("the user's own domain blocks (POST/DELETE /api/v1/domain_blocks)", () => {
-  const BASE = env.INSTANCE_URL ?? "https://cf-ap.com";
+  // The workers project runs in mode "test" with no deployment vars, so pin a
+  // valid instance URL: the own-domain guard compares against getDomain(env),
+  // and `normalizeDomain` rejects a dot-less host like "localhost".
+  const BASE = "https://cf-ap.example";
   const LOCAL_DOMAIN = new URL(BASE).hostname;
   const ME = `${BASE}/users/blocker`;
   const TOKEN = "block-token";
 
   beforeEach(async () => {
+    (env as unknown as Record<string, string>).INSTANCE_URL = BASE;
     await db
       .prepare(
         `INSERT INTO actors (id, username, domain, public_key_pem, private_key_pem, is_local, email_verified)
@@ -228,7 +232,10 @@ describe("a Guardian domain block (blockDomain)", () => {
 });
 
 describe("removing a domain block (DELETE /api/v1/admin/domain_blocks)", () => {
-  const BASE = env.INSTANCE_URL ?? "https://cf-ap.com";
+  // The workers project runs in mode "test" with no deployment vars, so pin a
+  // valid instance URL: the own-domain guard compares against getDomain(env),
+  // and `normalizeDomain` rejects a dot-less host like "localhost".
+  const BASE = "https://cf-ap.example";
   const LOCAL_DOMAIN = new URL(BASE).hostname;
   const ADMIN = `${BASE}/users/root`;
   const GUARDIAN = `${BASE}/users/guardian`;
@@ -236,6 +243,7 @@ describe("removing a domain block (DELETE /api/v1/admin/domain_blocks)", () => {
   const TOKEN = "admin-token";
 
   beforeEach(async () => {
+    (env as unknown as Record<string, string>).INSTANCE_URL = BASE;
     const insert = db.prepare(
       `INSERT INTO actors (id, username, domain, public_key_pem, private_key_pem, is_local, email_verified, role, reserved)
        VALUES (?, ?, ?, 'pem', 'priv', 1, 1, ?, ?)`

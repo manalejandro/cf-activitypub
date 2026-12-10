@@ -14,7 +14,7 @@ interface EdgeRow {
  * accounts on different domains, weighted by how many follows link the pair.
  * Bounded for readability: the strongest inter-instance connections win, the
  * local instance is always present, and reciprocal edges are merged. The node
- * cap is configurable via GRAPH_MAX_NODES (wrangler var, default 100).
+ * cap is configurable via GRAPH_MAX_NODES (worker var, default 100).
  */
 export async function GET(): Promise<Response> {
   const maxNodes = resolveLimits(env as unknown as Record<string, unknown>).graphMaxNodes;

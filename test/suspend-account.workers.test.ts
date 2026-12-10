@@ -20,7 +20,7 @@ import { createNotification, getNotifications, getUnreadNotificationCount } from
 import type { LocalNotification } from "@/lib/types";
 
 const db = env.DB;
-// The federation builds actor ids from INSTANCE_URL (wrangler.toml), so the
+// The federation builds actor ids from INSTANCE_URL (.dev.vars), so the
 // seeded rows have to use the same host.
 const BASE = env.INSTANCE_URL ?? "https://local.example.test";
 const TOKEN = "suspend-token";

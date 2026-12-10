@@ -17,7 +17,7 @@
  * the index does not exist yet, all functions become safe no-ops.
  *
  * Index setup (must match EMBEDDING_MODEL dimensions):
- *   npx wrangler vectorize create moderation-vectors --dimensions=1024 --metric=cosine
+ *   cf vectorize create --name moderation-vectors  (1024 dimensions, cosine metric)
  */
 
 export const EMBEDDING_MODEL = "@cf/baai/bge-m3" as Parameters<Ai["run"]>[0];

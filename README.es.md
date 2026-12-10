@@ -41,21 +41,21 @@
 
 ## Variables de entorno
 
-### Secretos (`wrangler secret put`)
+### Secretos (`cf workers secrets update`)
 
 ```bash
 # Cloudflare Turnstile (protección contra bots en el registro)
-wrangler secret put TURNSTILE_SECRET
+cf workers secrets update TURNSTILE_SECRET --worker cf-ap
 
 # Cloudflare Calls TURN (opcional — relevo WebRTC detrás de NAT simétrico)
-wrangler secret put CALLS_TURN_KEY_ID
-wrangler secret put CALLS_API_TOKEN
+cf workers secrets update CALLS_TURN_KEY_ID --worker cf-ap
+cf workers secrets update CALLS_API_TOKEN --worker cf-ap
 
 # Clave privada VAPID para Web Push (generar con el script)
-wrangler secret put VAPID_PRIVATE_KEY
+cf workers secrets update VAPID_PRIVATE_KEY --worker cf-ap
 
 # Token de la API de administración (opcional — si se define, los endpoints admin requieren Bearer)
-wrangler secret put ADMIN_TOKEN
+cf workers secrets update ADMIN_TOKEN --worker cf-ap
 ```
 
 ### Generación de claves VAPID
@@ -66,7 +66,7 @@ Las notificaciones Web Push requieren un par de claves VAPID. Genera una con:
 node scripts/generate-vapid-keys.mjs
 ```
 
-Esto imprime `VAPID_PUBLIC_KEY` (seguro en `wrangler.toml` bajo `[vars]`) y `VAPID_PRIVATE_KEY` (debe ser secreto). Define `VAPID_EMAIL` como `mailto:admin@tudominio.com`.
+Esto imprime `VAPID_PUBLIC_KEY` (seguro como variable en `.env` / `cloudflare.config.ts`) y `VAPID_PRIVATE_KEY` (debe ser secreto). Define `VAPID_EMAIL` como `mailto:admin@tudominio.com`.
 
 ### Generación del token de administración
 
@@ -79,10 +79,10 @@ openssl rand -hex 64
 Luego configúralo como secreto de Cloudflare:
 
 ```bash
-wrangler secret put ADMIN_TOKEN
+cf workers secrets update ADMIN_TOKEN --worker cf-ap
 ```
 
-Para desarrollo local, ponlo en `.env` en su lugar (o en `.dev.vars`, que wrangler también lee):
+Para desarrollo local, ponlo en `.env` en su lugar (o en `.dev.vars`, que se lee en dev y en los tests):
 
 ```
 ADMIN_TOKEN=tu-token-generado
@@ -97,14 +97,14 @@ La moderación con IA ("Guardian") obtiene una memoria semántica del abuso conf
 Crea el índice (las dimensiones deben coincidir con el modelo de embeddings `@cf/baai/bge-m3`):
 
 ```bash
-npx wrangler vectorize create moderation-vectors --dimensions=1024 --metric=cosine
+npx cf vectorize create --name moderation-vectors   # 1024 dimensiones, métrica cosine
 ```
 
-Después descomenta el bloque `[[vectorize]]` al inicio de `wrangler.toml`. Sin el binding, la moderación sigue funcionando igual — la memoria vectorial simplemente queda desactivada.
+Después activa el binding `VECTORIZE` en `cloudflare.config.ts`. Sin el binding, la moderación sigue funcionando igual — la memoria vectorial simplemente queda desactivada.
 
 ### Variables de texto plano (documentadas en `.env.example`)
 
-Todas las variables están documentadas con su valor por defecto en **[`.env.example`](.env.example)**: cópialo a `.env` (ignorado por git) para cambiar lo que quieras — los valores de `.env` se fusionan en la configuración del worker al compilar (`wrangler.toml` solo contiene bindings e IDs de recursos), y `npm run check:env` mantiene la lista completa. La tabla de abajo es solo el puñado necesario en los pasos de despliegue:
+Todas las variables están documentadas con su valor por defecto en **[`.env.example`](.env.example)**: cópialo a `.env` (ignorado por git) para cambiar lo que quieras — los valores de `.env` se fusionan en la configuración del worker al compilar (`cloudflare.config.ts` solo contiene bindings e IDs de recursos), y `npm run check:env` mantiene la lista completa. La tabla de abajo es solo el puñado necesario en los pasos de despliegue:
 
 | Variable | Descripción |
 |---|---|
@@ -125,7 +125,7 @@ Todas las variables están documentadas con su valor por defecto en **[`.env.exa
 
 - Node.js 18+, npm
 - Una cuenta de [Cloudflare](https://dash.cloudflare.com)
-- [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/)
+- [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/)
 
 ### 1. Clonar e instalar
 
@@ -138,12 +138,12 @@ npm install
 ### 2. Crear recursos en Cloudflare
 
 ```bash
-wrangler login
-wrangler d1 create cf-activitypub
-wrangler kv namespace create CF_ACTIVITYPUB_KV
-wrangler r2 bucket create cf-activitypub-media
-wrangler queues create cf-activitypub-delivery
-wrangler queues create cf-activitypub-delivery-dlq
+cf auth login
+cf d1 create --name cf-ap
+cf kv namespaces create --title cf-ap
+cf r2 buckets create --name cf-ap
+cf queues create --queue-name cf-ap-delivery
+cf queues create --queue-name cf-ap-delivery-dlq
 ```
 
 La cola de entrega (`cf-activitypub-delivery`) distribuye las actividades ActivityPub a los
@@ -153,16 +153,16 @@ mensajes muertos `cf-activitypub-delivery-dlq` en lugar de descartarse en silenc
 o reenvía esos mensajes con:
 
 ```bash
-wrangler queues info cf-activitypub-delivery-dlq
+cf queues get <queue-id>   # el id sale de `cf queues list`
 ```
 
-Copia los IDs generados en `wrangler.toml`:
+Copia los IDs generados en `cloudflare.config.ts`:
 - `database_id` bajo `[[d1_databases]]`
 - `id` bajo `[[kv_namespaces]]`
 
 ### 3. Configurar tu dominio
 
-Edita `wrangler.toml` y define:
+Edita `cloudflare.config.ts` y define:
 - `INSTANCE_URL` — tu dominio público (ej. `https://social.ejemplo.com`)
 - `pattern` bajo `[[routes]]` — tu dominio personalizado
 
@@ -172,28 +172,28 @@ Edita `wrangler.toml` y define:
 node scripts/generate-vapid-keys.mjs
 ```
 
-Añade `VAPID_PUBLIC_KEY` y `VAPID_EMAIL` a `wrangler.toml` en `[vars]`, luego:
+Añade `VAPID_PUBLIC_KEY` y `VAPID_EMAIL` a `.env`, luego:
 
 ```bash
-wrangler secret put VAPID_PRIVATE_KEY
+cf workers secrets update VAPID_PRIVATE_KEY --worker cf-ap
 ```
 
 ### 5. Configurar el resto de secretos
 
 ```bash
-wrangler secret put TURNSTILE_SECRET
+cf workers secrets update TURNSTILE_SECRET --worker cf-ap
 ```
 
 Opcional — solo si necesitas relevo TURN para llamadas WebRTC:
 ```bash
-wrangler secret put CALLS_TURN_KEY_ID
-wrangler secret put CALLS_API_TOKEN
+cf workers secrets update CALLS_TURN_KEY_ID --worker cf-ap
+cf workers secrets update CALLS_API_TOKEN --worker cf-ap
 ```
 
 Opcional — solo si quieres proteger la API de administración:
 ```bash
 # Genera primero el token: openssl rand -hex 64
-wrangler secret put ADMIN_TOKEN
+cf workers secrets update ADMIN_TOKEN --worker cf-ap
 ```
 
 ### 6. Ejecutar migraciones de base de datos
@@ -210,7 +210,7 @@ node scripts/upgrade-schema.mjs
 
 Para reiniciar la base de datos:
 ```bash
-wrangler d1 execute cf-activitypub --remote --file=lib/db/drop.sql
+npm run db:drop   # necesita CF_D1_DATABASE_ID
 npm run db:migrate
 ```
 
@@ -220,7 +220,7 @@ npm run db:migrate
 npm run deploy
 ```
 
-`npm run deploy` compila y despliega. Copia `.env.example` a `.env` para sobrescribir cualquier variable de los `[vars]` de `wrangler.toml` en el despliegue (la compilación fusiona `.env` en la configuración subida del worker); los secretos siguen yendo por `wrangler secret put`.
+`npm run deploy` compila y despliega. Copia `.env.example` a `.env` para sobrescribir cualquier variable de `cloudflare.config.ts` en el despliegue (la compilación fusiona `.env` en la configuración subida del worker); los secretos siguen yendo por `cf workers secrets update <NAME> --worker cf-ap`.
 
 ### Vista previa local
 
@@ -228,7 +228,7 @@ npm run deploy
 npm run preview
 ```
 
-Ejecuta el runtime de Cloudflare Workers localmente vía `vite preview` (bindings de Miniflare desde `wrangler.toml`, variables desde `.env`).
+Ejecuta el runtime de Cloudflare Workers localmente vía `vite preview` (bindings de Miniflare desde `cloudflare.config.ts`, variables desde `.env`).
 
 ## Características
 
@@ -291,8 +291,8 @@ Moderación totalmente autónoma — no hay administrador humano, la IA gestiona
 #### TURN opcional (Cloudflare Calls)
 Para habilitar relevo TURN en usuarios detrás de NAT simétrico:
 ```bash
-wrangler secret put CALLS_TURN_KEY_ID
-wrangler secret put CALLS_API_TOKEN
+cf workers secrets update CALLS_TURN_KEY_ID --worker cf-ap
+cf workers secrets update CALLS_API_TOKEN --worker cf-ap
 ```
 Credenciales en [dash.cloudflare.com](https://dash.cloudflare.com) → Realtime → Calls → TURN.
 

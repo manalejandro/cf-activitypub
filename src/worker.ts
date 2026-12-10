@@ -4,7 +4,7 @@
  * Wraps the vinext app handler and adds a Cloudflare Queue consumer for
  * reliable ActivityPub activity delivery with automatic retries.
  *
- * This file is used as `main` in wrangler.toml so that wrangler bundles BOTH
+ * This file is used as `entrypoint` in cloudflare.config.ts so that the build bundles BOTH
  * the Next.js handler (from `vinext/server/fetch-handler`) and the queue
  * consumer.
  */
@@ -2140,7 +2140,7 @@ const worker = {
     }
 
     // Deliver in-flight requests concurrently so a batch never takes longer
-    // than the consumer visibility timeout (see wrangler.toml). A serial loop
+    // than the consumer visibility timeout (see cloudflare.config.ts). A serial loop
     // of up to 20 inboxes x 15s each could exceed it and trigger spurious
     // redeliveries that exhaust max_retries and drop messages.
     const CONCURRENCY = 10;

@@ -16,7 +16,7 @@ import { join } from "node:path";
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const KEY = String.raw`[A-Z][A-Z0-9_]{2,}`;
 const IGNORED = new Set([
-  // Bindings, not variables (wrangler.toml / Durable Objects).
+  // Bindings, not variables (cloudflare.config.ts / Durable Objects).
   "DB", "KV", "R2", "AI", "EMAIL", "ASSETS", "DELIVERY_QUEUE", "TIMELINE_STREAM",
   "CALL_SIGNALING", "GuardianAgent", "VECTORIZE", "TEST_SCHEMA",
 ]);

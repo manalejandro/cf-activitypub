@@ -11,7 +11,7 @@ export interface CloudflareEnv {
   /**
    * Atomic fixed-window rate limiter (lib/rate-limit-do.ts). Optional:
    * `atomicRateLimit` falls back to the KV counter when the binding is not
-   * configured in wrangler.toml.
+   * configured in cloudflare.config.ts.
    */
   RATE_LIMIT?: DurableObjectNamespace;
   /** Cloudflare Workers AI binding for image auto-description */
@@ -27,7 +27,7 @@ export interface CloudflareEnv {
 CALLS_TURN_KEY_ID?: string;
 /** Optional: Cloudflare API token with calls:turn permission for TURN credential generation */
 CALLS_API_TOKEN?: string;
-  /** Cloudflare Turnstile secret key — set via: wrangler secret put TURNSTILE_SECRET */
+  /** Cloudflare Turnstile secret key — set via: cf workers secrets update TURNSTILE_SECRET --worker cf-ap */
   TURNSTILE_SECRET: string;
   /** Cloudflare Turnstile public site key */
   TURNSTILE_SITE_KEY: string;
@@ -35,11 +35,11 @@ CALLS_API_TOKEN?: string;
   FROM_EMAIL: string;
   /** LibreTranslate instance URL (e.g. https://translate.manalejandro.com/translate) */
   LIBRETRANSLATE_URL: string;
-  /** Web Push VAPID keys — set via: wrangler secret put VAPID_PRIVATE_KEY */
+  /** Web Push VAPID keys — set via: cf workers secrets update VAPID_PRIVATE_KEY --worker cf-ap */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_EMAIL?: string;
-  /** Optional shared secret for admin endpoints — set via: wrangler secret put ADMIN_TOKEN */
+  /** Optional shared secret for admin endpoints — set via: cf workers secrets update ADMIN_TOKEN --worker cf-ap */
   ADMIN_TOKEN?: string;
   /** Optional Cloudflare Vectorize index — semantic memory for AI moderation. */
   VECTORIZE?: VectorizeIndex;

@@ -2,7 +2,7 @@
  * Test Worker entry.
  *
  * The Workers Vitest integration bundles a Worker to provide `SELF`/`exports`
- * and the Durable Object classes declared in wrangler.toml. Production's
+ * and the Durable Object classes declared in cloudflare.config.ts. Production's
  * `src/worker.ts` imports the vinext app handler, which only exists after a
  * Vite build, so tests point the plugin here and re-export the DO classes
  * straight from `lib/streaming`.

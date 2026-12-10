@@ -41,21 +41,21 @@
 
 ## Environment variables
 
-### Secrets (`wrangler secret put`)
+### Secrets (`cf workers secrets update`)
 
 ```bash
 # Cloudflare Turnstile (bot protection for registration)
-wrangler secret put TURNSTILE_SECRET
+cf workers secrets update TURNSTILE_SECRET --worker cf-ap
 
 # Cloudflare Calls TURN (optional — for WebRTC relay behind symmetric NAT)
-wrangler secret put CALLS_TURN_KEY_ID
-wrangler secret put CALLS_API_TOKEN
+cf workers secrets update CALLS_TURN_KEY_ID --worker cf-ap
+cf workers secrets update CALLS_API_TOKEN --worker cf-ap
 
 # Web Push VAPID private key (generate with the script below)
-wrangler secret put VAPID_PRIVATE_KEY
+cf workers secrets update VAPID_PRIVATE_KEY --worker cf-ap
 
 # Admin API token (optional — if set, admin endpoints require a Bearer token)
-wrangler secret put ADMIN_TOKEN
+cf workers secrets update ADMIN_TOKEN --worker cf-ap
 ```
 
 ### VAPID key generation
@@ -66,7 +66,7 @@ Web Push notifications require a VAPID key pair. Generate one with:
 node scripts/generate-vapid-keys.mjs
 ```
 
-This outputs `VAPID_PUBLIC_KEY` (safe to put in `wrangler.toml` under `[vars]`) and `VAPID_PRIVATE_KEY` (must be set as a secret). Set `VAPID_EMAIL` to a contact address like `mailto:admin@yourdomain.com`.
+This outputs `VAPID_PUBLIC_KEY` (safe as a plain variable in `.env` / `cloudflare.config.ts`) and `VAPID_PRIVATE_KEY` (must be set as a secret). Set `VAPID_EMAIL` to a contact address like `mailto:admin@yourdomain.com`.
 
 ### Admin token generation
 
@@ -79,10 +79,10 @@ openssl rand -hex 64
 Then set it as a Cloudflare secret:
 
 ```bash
-wrangler secret put ADMIN_TOKEN
+cf workers secrets update ADMIN_TOKEN --worker cf-ap
 ```
 
-For local development, put it in `.env` instead (or `.dev.vars`, which wrangler also reads):
+For local development, put it in `.env` instead (or `.dev.vars`, which is read in dev and in the tests):
 
 ```
 ADMIN_TOKEN=your-generated-token
@@ -97,14 +97,14 @@ The AI moderation ("Guardian") gets a semantic memory of confirmed abuse via [Cl
 Create the index (dimensions must match the `@cf/baai/bge-m3` embedding model):
 
 ```bash
-npx wrangler vectorize create moderation-vectors --dimensions=1024 --metric=cosine
+npx cf vectorize create --name moderation-vectors   # 1024 dimensions, cosine metric
 ```
 
-Then uncomment the `[[vectorize]]` block at the top of `wrangler.toml`. Without a binding, moderation keeps working unchanged — the vector memory simply stays off.
+Then enable the `VECTORIZE` binding in `cloudflare.config.ts`. Without a binding, moderation keeps working unchanged — the vector memory simply stays off.
 
 ### Plain-text vars (documented in `.env.example`)
 
-Every variable is documented with its default in **[`.env.example`](.env.example)**: copy it to `.env` (gitignored) to change anything — `.env` values are merged into the deployed worker config at build time (`wrangler.toml` holds bindings and resource IDs only), and `npm run check:env` keeps the list complete. The table below is just the handful needed during the deploy steps:
+Every variable is documented with its default in **[`.env.example`](.env.example)**: copy it to `.env` (gitignored) to change anything — `.env` values are merged into the deployed worker config at build time (`cloudflare.config.ts` holds bindings and resource IDs only), and `npm run check:env` keeps the list complete. The table below is just the handful needed during the deploy steps:
 
 | Variable | Description |
 |---|---|
@@ -125,7 +125,7 @@ Every variable is documented with its default in **[`.env.example`](.env.example
 
 - Node.js 18+, npm
 - A [Cloudflare](https://dash.cloudflare.com) account
-- [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/)
+- [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/)
 
 ### 1. Clone and install
 
@@ -138,32 +138,34 @@ npm install
 ### 2. Create Cloudflare resources
 
 ```bash
-wrangler login
-wrangler d1 create cf-activitypub
-wrangler kv namespace create CF_ACTIVITYPUB_KV
-wrangler r2 bucket create cf-activitypub-media
-wrangler queues create cf-activitypub-delivery
-wrangler queues create cf-activitypub-delivery-dlq
+cf auth login
+cf d1 create --name cf-ap
+cf kv namespaces create --title cf-ap
+cf r2 buckets create --name cf-ap
+cf queues create --queue-name cf-ap-delivery
+cf queues create --queue-name cf-ap-delivery-dlq
 ```
 
-The delivery queue (`cf-activitypub-delivery`) fans out ActivityPub activities to remote inboxes.
+The delivery queue (`cf-ap-delivery`) fans out ActivityPub activities to remote inboxes.
 Its consumer retries transient failures (`max_retries = 16`, exponential backoff up to 24h, `Retry-After` honoured); messages that still fail
-after all retries are moved to the dead-letter queue `cf-activitypub-delivery-dlq` instead of
+after all retries are moved to the dead-letter queue `cf-ap-delivery-dlq` instead of
 being silently dropped. Inspect or replay them with:
 
 ```bash
-wrangler queues info cf-activitypub-delivery-dlq
+cf queues get <queue-id>   # find the id with `cf queues list`
 ```
 
-Copy the generated IDs into `wrangler.toml`:
-- `database_id` under `[[d1_databases]]`
-- `id` under `[[kv_namespaces]]`
+Copy the generated IDs into `cloudflare.config.ts`:
+- `id` in `bindings.d1({ name, id })`
+- `id` in `bindings.kv({ id })`
+
+cf identifies every resource by ID, never by name (`cf d1 list`, `cf kv namespaces list`, `cf r2 buckets list`).
 
 ### 3. Configure your domain
 
-Edit `wrangler.toml` and set:
-- `INSTANCE_URL` — your public domain (e.g. `https://social.example.com`)
-- `pattern` under `[[routes]]` — your custom domain
+Set:
+- `INSTANCE_URL` in `.env` — your public domain (e.g. `https://social.example.com`)
+- `domains` in `cloudflare.config.ts` — your custom domain
 
 ### 4. Generate VAPID keys for Web Push
 
@@ -171,45 +173,48 @@ Edit `wrangler.toml` and set:
 node scripts/generate-vapid-keys.mjs
 ```
 
-Add `VAPID_PUBLIC_KEY` and `VAPID_EMAIL` to `wrangler.toml` `[vars]`, then:
+Add `VAPID_PUBLIC_KEY` and `VAPID_EMAIL` to `.env`, then:
 
 ```bash
-wrangler secret put VAPID_PRIVATE_KEY
+cf workers secrets update VAPID_PRIVATE_KEY --worker cf-ap
 ```
 
 ### 5. Set remaining secrets
 
 ```bash
-wrangler secret put TURNSTILE_SECRET
+cf workers secrets update TURNSTILE_SECRET --worker cf-ap
 ```
 
 Optional — only needed if you want TURN relay for WebRTC calling:
 ```bash
-wrangler secret put CALLS_TURN_KEY_ID
-wrangler secret put CALLS_API_TOKEN
+cf workers secrets update CALLS_TURN_KEY_ID --worker cf-ap
+cf workers secrets update CALLS_API_TOKEN --worker cf-ap
 ```
 
 Optional — only needed if you want to protect the admin API:
 ```bash
 # Generate the token first: openssl rand -hex 64
-wrangler secret put ADMIN_TOKEN
+cf workers secrets update ADMIN_TOKEN --worker cf-ap
 ```
 
 ### 6. Run database migrations
 
+`cf` identifies the database by UUID, never by name, so export it once (find it with `cf d1 list`):
+
 ```bash
+export CF_D1_DATABASE_ID=<uuid>
 npm run db:migrate
 ```
 
 On an instance that already has data, `node scripts/upgrade-schema.mjs` re-applies the schema and runs the idempotent migrations (new columns, indexes and backfills) instead:
 
 ```bash
-node scripts/upgrade-schema.mjs
+CF_D1_DATABASE_ID=<uuid> node scripts/upgrade-schema.mjs
 ```
 
 To reset the database:
 ```bash
-wrangler d1 execute cf-activitypub --remote --file=lib/db/drop.sql
+npm run db:drop   # needs CF_D1_DATABASE_ID
 npm run db:migrate
 ```
 
@@ -219,7 +224,7 @@ npm run db:migrate
 npm run deploy
 ```
 
-`npm run deploy` builds and deploys. Copy `.env.example` to `.env` to override any variable from `wrangler.toml`'s `[vars]` for the deployment (the build merges `.env` into the uploaded worker configuration); secrets still go through `wrangler secret put`.
+`npm run deploy` builds and deploys. Copy `.env.example` to `.env` to override any variable from `cloudflare.config.ts` for the deployment (the build merges `.env` into the uploaded worker configuration); secrets still go through `cf workers secrets update <NAME> --worker cf-ap`.
 
 ### Preview locally
 
@@ -227,7 +232,7 @@ npm run deploy
 npm run preview
 ```
 
-Runs the Cloudflare Workers runtime locally via `vite preview` (Miniflare bindings from `wrangler.toml`, variables from `.env`).
+Runs the Cloudflare Workers runtime locally via `vite preview` (Miniflare bindings from `cloudflare.config.ts`, variables from `.env`).
 
 ## Features
 
@@ -290,8 +295,8 @@ Fully autonomous moderation — there is no human admin, the AI runs the instanc
 #### Optional TURN (Cloudflare Calls)
 To enable TURN relay for users behind symmetric NAT:
 ```bash
-wrangler secret put CALLS_TURN_KEY_ID
-wrangler secret put CALLS_API_TOKEN
+cf workers secrets update CALLS_TURN_KEY_ID --worker cf-ap
+cf workers secrets update CALLS_API_TOKEN --worker cf-ap
 ```
 Credentials at [dash.cloudflare.com](https://dash.cloudflare.com) → Realtime → Calls → TURN.
 

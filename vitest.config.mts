@@ -10,8 +10,8 @@ const root = fileURLToPath(new URL(".", import.meta.url));
  * - `unit`: the jsdom suite (React components, pure logic) with the in-memory
  *   `node:sqlite` D1 shim.
  * - `workers`: `test/**` inside workerd with the real bindings from
- *   wrangler.toml (D1, KV, R2, queues, DOs…) through Miniflare. workerd has no
- *   DOM and no `node:sqlite`, so the projects stay separate.
+ *   cloudflare.config.ts (D1, KV, R2, queues, DOs…) through Miniflare. workerd
+ *   has no DOM and no `node:sqlite`, so the projects stay separate.
  *
  * `main` is overridden because production's `src/worker.ts` imports the vinext
  * app handler, which only exists after a Vite build; `test/worker.ts`
@@ -97,7 +97,7 @@ export default defineConfig({
               migrationsPattern: "lib/db/schema.sql",
             });
             return {
-              wrangler: { configPath: "./wrangler.toml" },
+              config: true,
               main: "./test/worker.ts",
               // The `AI`/`VECTORIZE` bindings have no local simulator, which
               // makes the plugin start a *remote* proxy session (and demand a

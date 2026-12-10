@@ -4,7 +4,7 @@
  * Requirements:
  *  - Email Routing must be enabled on your Cloudflare zone.
  *  - The FROM_EMAIL address must belong to a domain with Email Routing active.
- *  - The send_email binding ("EMAIL") must be declared in wrangler.toml.
+ *  - The send_email binding ("EMAIL") must be declared in cloudflare.config.ts.
  *
  * Docs: https://developers.cloudflare.com/email-routing/email-workers/send-email-workers/
  */

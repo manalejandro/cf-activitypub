@@ -61,7 +61,7 @@ export async function countHit(
  * Counts in the `RateLimitDO` Durable Object when the binding is configured —
  * strongly consistent, race-free — and degrades to the best-effort KV counter
  * (`checkRateLimit`) when it is not, so the limiter keeps working on instances
- * whose wrangler.toml predates the binding. A DO error also falls back: rate
+ * whose cloudflare.config.ts predates the binding. A DO error also falls back: rate
  * limiting must never become the reason a login fails.
  */
 export async function atomicRateLimit(
