@@ -206,11 +206,7 @@ export CF_D1_DATABASE_ID=<uuid>
 npm run db:migrate
 ```
 
-On an instance that already has data, `node scripts/upgrade-schema.mjs` re-applies the schema and runs the idempotent migrations (new columns, indexes and backfills) instead:
-
-```bash
-CF_D1_DATABASE_ID=<uuid> node scripts/upgrade-schema.mjs
-```
+`db:migrate` creates whatever is missing (`CREATE … IF NOT EXISTS`); it does not add columns to existing tables, so apply those `ALTER`s to the live database before deploying code that uses them.
 
 To reset the database:
 ```bash

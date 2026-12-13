@@ -903,8 +903,8 @@ describe("remote media cache", () => {
     // queue compare it raw and ride idx_media_cache_queue (status,
     // next_attempt_at). Wrapping the column in `datetime()` to tolerate an ISO
     // straggler hid that index and scanned the table twice per tick: 2,662 rows
-    // read per call against 12. Legacy ISO rows are healed by upgrade-schema's
-    // `backfill:dates_normalized`.
+    // read per call against 12. Legacy mixed-shape rows must be normalised when
+    // migrating an existing database.
     await db.prepare("UPDATE media_cache SET next_attempt_at = ? WHERE source_url = ?")
       .bind(dbTimestamp(Date.now() - 60_000), SRC)
       .run();

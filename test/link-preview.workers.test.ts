@@ -233,8 +233,8 @@ describe("link preview queue", () => {
     // which is what lets the due query compare the column bare and ride
     // idx_link_preview_queue_due. Wrapping it in `datetime()` to tolerate a
     // mixed shape cost a full scan + sort of the whole queue every minute
-    // (198k rows read per tick on a 99k backlog). Legacy ISO rows are healed by
-    // upgrade-schema's `backfill:dates_normalized`.
+    // (198k rows read per tick on a 99k backlog). Legacy mixed-shape rows must be
+    // normalised when migrating an existing database.
     await db.prepare("UPDATE link_preview_queue SET next_attempt_at = ?")
       .bind(dbTimestamp(Date.now() - 60_000))
       .run();

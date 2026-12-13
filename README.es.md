@@ -202,11 +202,7 @@ cf workers secrets update ADMIN_TOKEN --worker cf-ap
 npm run db:migrate
 ```
 
-En una instancia que ya tiene datos, `node scripts/upgrade-schema.mjs` vuelve a aplicar el esquema y ejecuta las migraciones idempotentes (columnas, índices y backfills) en su lugar:
-
-```bash
-node scripts/upgrade-schema.mjs
-```
+`db:migrate` crea lo que falte (`CREATE … IF NOT EXISTS`); no añade columnas a tablas existentes, así que aplica esos `ALTER` a la base de datos en producción antes de desplegar código que los use.
 
 Para reiniciar la base de datos:
 ```bash

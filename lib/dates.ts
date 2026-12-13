@@ -26,8 +26,8 @@
  * UNION) and quoted back to the fediverse; the rest are the database shape.
  * Mixing both inside one column silently breaks ordering: SQLite compares
  * `'2026-10-23 18:00:00' > '2026-10-23T10:00:00.000Z'` as false, so an 18:00
- * boost sorted below a 10:00 one. `scripts/upgrade-schema.mjs` normalises the
- * mixed columns (`backfill:dates_*`) and the writers keep them uniform.
+ * boost sorted below a 10:00 one. Normalise the mixed columns when migrating an
+ * existing database, and keep the writers uniform.
  */
 
 const DB_SHAPE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;

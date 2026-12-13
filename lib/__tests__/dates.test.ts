@@ -69,8 +69,8 @@ describe("mixed shapes inside one column", () => {
   it("compares wrongly as raw strings (why the columns are normalised)", () => {
     // 'T' (84) sorts after ' ' (32) at the same date, so an 18:00 row stored in
     // the database shape sorts *below* a 10:00 row stored as ISO: boosts out of
-    // order, the same-day dormant-instance scan cutting early. `scripts/…`
-    // (`backfill:dates_normalized`) and the writers keep one shape per column.
+    // order, the same-day dormant-instance scan cutting early. Migrations and
+    // the writers keep one shape per column.
     expect("2026-10-23 18:00:00" > "2026-10-23T10:00:00.000Z").toBe(false);
     expect("2026-10-23T18:00:00.000Z" > "2026-10-23T10:00:00.000Z").toBe(true);
   });

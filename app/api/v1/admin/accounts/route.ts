@@ -82,7 +82,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     ).bind(...(role !== "all" ? [role] : []), ...(q ? [`%${q}%`, `%${q}%`] : [])).first<{ count: number }>();
     totalCount = totalRow?.count ?? 0;
   } catch {
-    // Missing columns (role, suspended, approved) — run: node scripts/upgrade-schema.mjs
+    // Missing columns (role, suspended, approved) — apply lib/db/schema.sql to the database
   }
 
   const accounts = rows.map((r) => {

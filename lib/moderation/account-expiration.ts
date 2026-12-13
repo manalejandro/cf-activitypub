@@ -263,8 +263,7 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
   // and both `follows` columns are ON DELETE CASCADE, so a later lift would
   // re-fetch a hollow actor — every cached post gone, `statuses_count` back to
   // 0, and each local follower silently unfollowed with nothing re-sending the
-  // Follow. A NULL origin predates the column (the upgrade script stamped those
-  // 'local'), so it stays purgeable. `'domain'` is excluded too: a domain block
+  // Follow. A NULL origin predates the column, so it stays purgeable. `'domain'` is excluded too: a domain block
   // is a visibility policy an admin can lift at any time, and purging on the
   // inactivity clock would turn unblocking the domain into a permanent loss —
   // `/admin/instances` purge is the deliberate path for that.
