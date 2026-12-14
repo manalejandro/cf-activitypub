@@ -27,6 +27,7 @@ import {
   type ModerationEnv,
 } from "@/lib/moderation/actions";
 import { evaluateReportWithAI } from "@/lib/moderation/reportAI";
+import { moderationDecisionSql } from "@/lib/moderation/log";
 import { getGuardianSnapshot } from "./snapshot";
 import { getActorByUsername, getObjectById } from "@/lib/db";
 import { decodeStatusId } from "@/lib/mastodon/statusId";
@@ -155,7 +156,7 @@ export function buildGuardianTools(env: GuardianToolEnv) {
             .first<{ n: number; open: number }>(),
           env.DB.prepare(
             `SELECT action, reason, confidence, model, created_at FROM moderation_log
-              WHERE target_id = ? ORDER BY created_at DESC LIMIT 5`
+              WHERE target_id = ? AND ${moderationDecisionSql()} ORDER BY created_at DESC LIMIT 5`
           )
             .bind(actor.id)
             .all<Record<string, unknown>>(),
@@ -266,6 +267,7 @@ export function buildGuardianTools(env: GuardianToolEnv) {
           `SELECT l.action, l.target_type, l.target_id, l.reason, l.confidence, l.model, l.created_at,
                   a.username, a.domain, a.is_local
              FROM moderation_log l LEFT JOIN actors a ON a.id = l.target_id
+            WHERE ${moderationDecisionSql("l.model")}
             ORDER BY l.created_at DESC LIMIT ?`
         )
           .bind(limit)

@@ -5,6 +5,7 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { moderationDecisionSql } from "@/lib/moderation/log";
 
 export interface GuardianSnapshot {
   accounts: { local: number; remote: number; suspended: number; limited: number };
@@ -38,7 +39,7 @@ export async function getGuardianSnapshot(env: SnapshotEnv): Promise<GuardianSna
       "SELECT COUNT(*) AS pending FROM actors WHERE is_local = 1 AND (email_verified = 0 OR approved = 0) AND suspended = 0"
     ).first<{ pending: number }>(),
     env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM moderation_log WHERE created_at >= datetime('now', '-1 day')"
+      `SELECT COUNT(*) AS n FROM moderation_log WHERE created_at >= datetime('now', '-1 day') AND ${moderationDecisionSql()}`
     ).first<{ n: number }>(),
     // The media cache is optional (the table exists everywhere, the cache may be off).
     env.DB.prepare("SELECT COUNT(*) AS entries, COALESCE(SUM(size), 0) AS bytes FROM media_cache WHERE status = 'ready'")

@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { PageLayout } from "@/components/PageLayout";
 import { translateKey, useLocale } from "@/lib/i18n";
 import { getToken } from "@/lib/client-api";
+import { SHARE_DRAFT_KEY, parseShareDraft } from "@/lib/share-intent";
 import { clipboardFiles } from "@/lib/clipboard-media";
 import { mediaChipIcon, uploadMediaFiles } from "@/lib/media/upload-client";
 import { useTimelineStream } from "@/lib/streaming/use-timeline-stream";
@@ -323,6 +324,34 @@ export default function HomePage() {
     if (res.ok) setMe(await res.json() as Me);
   }
 
+  // A share intent (/share?text=…) leaves its draft in sessionStorage and lands
+  // here. Consume it once — a refresh must not re-fill the composer — and mark
+  // the prefill so the parallel preference fetch cannot overwrite the visibility
+  // the link asked for (same reasoning as scheduled-edit mode below).
+  const sharePrefill = useRef(false);
+  useEffect(() => {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(SHARE_DRAFT_KEY);
+      if (raw !== null) sessionStorage.removeItem(SHARE_DRAFT_KEY);
+    } catch {
+      return;
+    }
+    const draft = parseShareDraft(raw);
+    if (!draft) return;
+    // Applied in a microtask, not synchronously in the effect body: the storage
+    // read is the external-system side, and a synchronous setState here would
+    // cascade renders (same shape as the scheduled-edit prefill above). It still
+    // lands before fetchPrefs resolves, so the visibility guard holds.
+    Promise.resolve().then(() => {
+      if (draft.text) setComposing(draft.text);
+      if (draft.visibility) {
+        setVisibility(draft.visibility);
+        sharePrefill.current = true;
+      }
+    });
+  }, []);
+
   async function fetchPrefs() {
     const res = await fetch("/api/v1/preferences", { credentials: "include" });
     if (!res.ok) return;
@@ -332,7 +361,7 @@ export default function HomePage() {
     // afterwards would silently rewrite e.g. a direct schedule to the default
     // visibility when the user saves without touching the picker.
     const editingScheduled = new URLSearchParams(window.location.search).has("edit_scheduled");
-    if (!editingScheduled) {
+    if (!editingScheduled && !sharePrefill.current) {
       const vis = data["posting:default:visibility"];
       if (typeof vis === "string") setVisibility(vis as "public" | "unlisted" | "private" | "direct");
       // FEP-6757: the account's default license for new statuses ("" = none).

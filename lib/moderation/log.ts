@@ -8,6 +8,20 @@
 
 export type ModerationSource = "ai" | "heuristic" | "system" | "user";
 
+/**
+ * Rows the Guardian may reason about. A federation-driven purge — a remote
+ * `Delete{Actor}`, a Gone/301/308 signing key — is a fact about the network, not
+ * a moderation decision: nobody judged the account, its own server removed it.
+ * Those rows stay in the human audit trail (admin UI and API) but must not reach
+ * the model as if they were decisions, nor inflate its activity counts.
+ *
+ * `model` is nullable, so the comparison is NULL-safe: a plain `<>` would drop
+ * every legacy row with no model recorded.
+ */
+export function moderationDecisionSql(column = "model"): string {
+  return `COALESCE(${column}, '') <> 'federation'`;
+}
+
 export interface ModerationLogEntry {
   id: string;
   createdAt: string;

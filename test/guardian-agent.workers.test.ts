@@ -227,3 +227,54 @@ describe("search_statuses (two-step scan)", () => {
     expect(windowed.map((h) => h.id)).toEqual([`${BASE}/objects/s4`]);
   });
 });
+
+describe("federation purges stay out of the Guardian's reasoning", () => {
+  const REMOTE = "https://remote.example/users/gone";
+
+  async function seedTrail(): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO actors (id, username, domain, public_key_pem, is_local, discoverable)
+         VALUES (?, 'gone', 'remote.example', 'pub', 0, 1)`
+      )
+      .bind(REMOTE)
+      .run();
+    const row = db.prepare(
+      `INSERT INTO moderation_log (id, source, target_type, target_id, action, reason, model, created_at)
+       VALUES (?, ?, 'account', ?, ?, ?, ?, datetime('now'))`
+    );
+    // A remote Delete{Actor}: the origin removed its own account. Nobody here
+    // judged it, so it must not reach the model as a moderation decision.
+    await row.bind("ml-fed", "system", REMOTE, "deleted", "Cuenta remota eliminada en su origen (Delete{Actor}); copia en caché purgada.", "federation").run();
+    // A real decision, and a legacy row with no model recorded (model is nullable).
+    await row.bind("ml-admin", "user", REMOTE, "suspended", "Spam confirmado.", "admin").run();
+    await row.bind("ml-legacy", "system", REMOTE, "warned", "Aviso antiguo.", null).run();
+  }
+
+  it("keeps the rows in the audit trail but hides them from recent_decisions", async () => {
+    await seedTrail();
+    const tools = buildGuardianTools(env);
+    const recent = (await (tools.recent_decisions.execute as (i: unknown) => Promise<unknown>)({ limit: 10 })) as { by: string; action: string }[];
+
+    expect(recent.map((r) => r.by).sort()).toEqual(["admin", null].sort());
+    expect(recent.some((r) => r.action === "deleted")).toBe(false);
+    // The human trail is untouched: all three rows are still there.
+    const all = await db.prepare("SELECT COUNT(*) AS n FROM moderation_log").first<{ n: number }>();
+    expect(all?.n).toBe(3);
+  });
+
+  it("hides them from get_account's decisions too", async () => {
+    await seedTrail();
+    const tools = buildGuardianTools(env);
+    const account = (await (tools.get_account.execute as (i: unknown) => Promise<unknown>)({ account: REMOTE })) as {
+      recent_decisions: { by: string }[];
+    };
+    expect(account.recent_decisions.map((d) => d.by).sort()).toEqual(["admin", null].sort());
+  });
+
+  it("does not count them as moderation activity in the snapshot", async () => {
+    await seedTrail();
+    const snapshot = await getGuardianSnapshot({ DB: db });
+    expect(snapshot.moderation_decisions_last_24h).toBe(2);
+  });
+});
