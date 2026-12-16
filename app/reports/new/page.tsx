@@ -72,6 +72,8 @@ function NewReportPage() {
   const [error, setError] = useState<string | null>(null);
   const [previewAccount, setPreviewAccount] = useState<TargetAccount | null>(null);
   const [previewStatus, setPreviewStatus] = useState<StatusPreview | null>(null);
+  const [recentStatuses, setRecentStatuses] = useState<StatusPreview[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!token) { router.push("/login"); return; }
@@ -114,6 +116,25 @@ function NewReportPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusId]);
 
+  // Reporting an account (no specific status): offer its recent statuses so the
+  // remote admins get evidence, not just a name. Without this a forwarded Flag
+  // carries only the account IRI and their report shows zero attached posts.
+  useEffect(() => {
+    if (!accountId || statusId) return;
+    let cancelled = false;
+    async function fetchRecent() {
+      if (!token) return;
+      const res = await fetch(
+        `/api/v1/accounts/${encodeURIComponent(accountId)}/statuses?limit=20&exclude_replies=true`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!cancelled && res.ok) setRecentStatuses((await res.json()) as StatusPreview[]);
+    }
+    void fetchRecent();
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId, statusId]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!token || !accountId) return;
@@ -126,7 +147,8 @@ function NewReportPage() {
       comment,
       forward,
     };
-    if (statusId) body.status_ids = [statusId];
+    const ids = statusId ? [statusId] : selectedIds;
+    if (ids.length > 0) body.status_ids = ids;
 
     const res = await fetch("/api/v1/reports", {
       method: "POST",
@@ -182,6 +204,46 @@ function NewReportPage() {
                 <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
                   @{previewAccount.acct}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Evidence: pick which of the account's recent posts to attach */}
+          {!statusId && recentStatuses.length > 0 && (
+            <div>
+              <label style={{ display: "block", fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.375rem" }}>
+                {t.reports_select_statuses}
+              </label>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", maxHeight: "16rem", overflowY: "auto" }}>
+                {recentStatuses.map((s) => (
+                  <label
+                    key={s.id}
+                    style={{
+                      display: "flex", gap: "0.5rem", alignItems: "flex-start",
+                      padding: "0.5rem 0.625rem", background: "var(--bg-elevated)",
+                      borderRadius: "var(--radius)", cursor: "pointer", fontSize: "0.85rem",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(s.id)}
+                      onChange={(e) =>
+                        setSelectedIds((prev) =>
+                          e.target.checked ? [...prev, s.id] : prev.filter((x) => x !== s.id)
+                        )
+                      }
+                      style={{ width: "1rem", height: "1rem", marginTop: "0.15rem", accentColor: "var(--accent)" }}
+                    />
+                    <span
+                      style={{
+                        flex: 1, minWidth: 0, color: "var(--text-secondary)", overflow: "hidden",
+                        display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+                      }}
+                    >
+                      {stripHtml(s.content)}
+                    </span>
+                  </label>
+                ))}
               </div>
             </div>
           )}

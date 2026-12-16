@@ -54,7 +54,11 @@ export async function GET(
   const apActor = buildActor(baseUrl, actor.username, {
     displayName: actor.displayName ?? undefined,
     summary: note.html,
-    avatarUrl: actor.avatarUrl,
+    // The reserved instance actor has no uploaded avatar; without an icon peers
+    // render their own default (Mastodon's elephant) next to our domain on
+    // forwarded reports. Advertise the instance logo instead.
+    avatarUrl: actor.avatarUrl ?? (actor.reserved ? `${baseUrl}/logo-512.png` : null),
+    avatarMediaType: actor.avatarUrl ? undefined : actor.reserved ? "image/png" : undefined,
     headerUrl: actor.headerUrl,
     publicKeyPem: actor.publicKeyPem,
     manuallyApprovesFollowers: actor.manuallyApprovesFollowers,
