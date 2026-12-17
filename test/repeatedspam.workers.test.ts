@@ -20,7 +20,7 @@ async function insertActor(id: string, domain: string, opts: { suspended?: boole
   ).bind(id, username.toLowerCase(), domain, username, PEM, opts.suspended ? 1 : 0).run();
 }
 
-async function insertStatus(actorId: string, content: string, hoursAgo: number) {
+async function insertStatus(actorId: string, content: string, hoursAgo: number, type = "Note") {
   const id = `${actorId}/posts/${Math.random().toString(36).slice(2)}`;
   // Production stores ISO timestamps (toISOString), so the test must too — the
   // space-vs-T difference between `datetime('now')` and ISO makes string
@@ -28,8 +28,8 @@ async function insertStatus(actorId: string, content: string, hoursAgo: number) 
   const published = new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   await db.prepare(
     `INSERT INTO objects (id, type, actor_id, content, content_warning, sensitive, visibility, is_local, published)
-     VALUES (?, 'Note', ?, ?, NULL, 0, 'public', 0, ?)`
-  ).bind(id, actorId, content, published).run();
+     VALUES (?, ?, ?, ?, NULL, 0, 'public', 0, ?)`
+  ).bind(id, type, actorId, content, published).run();
 }
 
 async function actionsFor(actorId: string): Promise<Array<{ action: string }>> {
@@ -87,6 +87,20 @@ describe("detectRepeatedSpam", () => {
     const actions = await actionsFor(actorId);
     expect(actions.filter((a) => a.action === "warned").length).toBe(1);
     expect(actions.some((a) => a.action === "suspended")).toBe(false);
+  });
+
+  it("screens repeated spam-like Event posts too (not just Notes)", async () => {
+    // The patrol filtered `type = 'Note'`, so an abusive local Event (the
+    // composer publishes AS Event) was never screened.
+    const actorId = "https://spam.example/users/events";
+    await insertActor(actorId, "spam.example");
+    const spam = "<p>gana dinero rápido clic aquí https://scam.example/win</p>";
+    for (let i = 0; i < 5; i++) await insertStatus(actorId, spam, i, "Event");
+
+    await detectRepeatedSpam({ DB: db, INSTANCE_URL: "https://cf-ap.example", KV: undefined } as never);
+
+    const actions = await actionsFor(actorId);
+    expect(actions.filter((a) => a.action === "warned").length).toBe(1);
   });
 
   it("suspend a repeat offender that already had a warning", async () => {

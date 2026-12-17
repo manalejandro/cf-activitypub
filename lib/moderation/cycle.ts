@@ -42,7 +42,7 @@ async function recentLocalStatuses(db: D1Database, minutes: number) {
   const cutoff = new Date(Date.now() - minutes * 60_000).toISOString();
   return db
     .prepare(
-      "SELECT id, actor_id, content, content_warning, sensitive, visibility, in_reply_to_id FROM objects WHERE is_local = 1 AND type = 'Note' AND published >= ? AND content IS NOT NULL AND content != '' ORDER BY published DESC LIMIT 10"
+      "SELECT id, actor_id, content, content_warning, sensitive, visibility, in_reply_to_id FROM objects WHERE is_local = 1 AND type IN ('Note', 'Event') AND published >= ? AND content IS NOT NULL AND content != '' ORDER BY published DESC LIMIT 10"
     )
     .bind(cutoff)
     .all<{ id: string; actor_id: string; content: string; content_warning: string | null; sensitive: number; visibility: string; in_reply_to_id: string | null }>();
@@ -317,7 +317,7 @@ export async function detectRepeatedSpam(env: GuardianCycleEnv): Promise<void> {
   const rows = await env.DB
     .prepare(
       `SELECT actor_id, content, COUNT(*) AS n FROM objects
-       WHERE type = 'Note' AND content IS NOT NULL AND content != '' AND published >= ?
+       WHERE type IN ('Note', 'Event') AND content IS NOT NULL AND content != '' AND published >= ?
        GROUP BY actor_id, content
        HAVING COUNT(*) >= 3
        LIMIT 500`

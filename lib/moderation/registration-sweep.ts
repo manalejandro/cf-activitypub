@@ -157,7 +157,7 @@ export async function sweepAbusiveRegistrations(env: RegistrationSweepEnv): Prom
         `SELECT id, username FROM actors
          WHERE is_local = 1 AND email_verified = 0 AND suspended = 0
            AND COALESCE(reserved, 0) = 0
-           AND datetime(created_at) < datetime('now', ?)
+           AND created_at < datetime('now', ?)
            AND statuses_count = 0 AND followers_count = 0 AND following_count = 0
            ${COOLDOWN_WHERE_SQL}
          LIMIT ?`

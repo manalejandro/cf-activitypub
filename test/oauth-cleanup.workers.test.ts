@@ -22,13 +22,15 @@ const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString
 const hoursFromNow = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
 
 // Raw inserts: the production helpers delegate `created_at` to the column
+// default (DB shape), so the fixture normalises it with datetime(?) while
+// `expires_at` stays ISO — the shape the writers bind.
 // default, and these tests need rows old enough for the sweep.
 async function seedApp(db: D1Database, name: string, createdAt: string): Promise<string> {
   const id = `app-${name}`;
   await db
     .prepare(
       `INSERT INTO oauth_apps (id, name, redirect_uri, scopes, client_id, client_secret, created_at)
-       VALUES (?, ?, 'urn:ietf:wg:oauth:2.0:oob', 'read', ?, 'secret', ?)`
+       VALUES (?, ?, 'urn:ietf:wg:oauth:2.0:oob', 'read', ?, 'secret', datetime(?))`
     )
     .bind(id, name, `cid-${name}`, createdAt)
     .run();
@@ -46,7 +48,7 @@ async function seedToken(
   await db
     .prepare(
       `INSERT INTO oauth_tokens (id, actor_id, app_id, access_token, scope, created_at, expires_at)
-       VALUES (?, ?, ?, ?, 'read', ?, ?)`
+       VALUES (?, ?, ?, ?, 'read', datetime(?), ?)`
     )
     .bind(id, actorId, appId, `token-${id}`, createdAt, expiresAt)
     .run();

@@ -560,11 +560,17 @@ CREATE INDEX IF NOT EXISTS idx_oauth_apps_created ON oauth_apps(created_at);
 -- cannot fill between cron ticks. A legit client registers its app right before
 -- the OAuth flow (its app-level token keeps it for the hour it lives; the user
 -- token afterwards), so anything past the grace window without either is noise.
+-- The DROP ahead of it makes the replay replace an older body on a live
+-- database; IF NOT EXISTS keeps a lone re-run (tests, a partial apply) a no-op. `created_at` is DB shape and compares bare to
+-- `datetime('now', …)` so the DELETE rides `idx_oauth_apps_created` instead of
+-- scanning the table on every insert; `expires_at` is ISO and compares bare to
+-- the same ISO shape the writers bind.
+DROP TRIGGER IF EXISTS prune_unused_oauth_apps;
 CREATE TRIGGER IF NOT EXISTS prune_unused_oauth_apps
 AFTER INSERT ON oauth_apps
 BEGIN
   DELETE FROM oauth_apps
-   WHERE datetime(created_at) < datetime('now', '-1 hour')
+   WHERE created_at < datetime('now', '-1 hour')
      AND NOT EXISTS (
        SELECT 1 FROM oauth_tokens t
        WHERE t.app_id = oauth_apps.id AND t.actor_id IS NOT NULL
@@ -572,7 +578,7 @@ BEGIN
      AND NOT EXISTS (
        SELECT 1 FROM oauth_tokens t
        WHERE t.app_id = oauth_apps.id AND t.actor_id IS NULL
-         AND (t.expires_at IS NULL OR datetime(t.expires_at) > datetime('now'))
+         AND (t.expires_at IS NULL OR t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
      );
 END;
 

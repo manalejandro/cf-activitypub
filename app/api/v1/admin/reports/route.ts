@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 import { json } from "@/lib/cf";
 import { requireAdmin } from "@/lib/admin-auth";
-import { getActorsByIds, getObjectsByIds, getAttachmentsByObjectIds, getAllCustomEmojis, getReportNotes } from "@/lib/db";
+import { getActorsByIds, getObjectsByIds, getAttachmentsByObjectIds, getAllCustomEmojis, getReportNotesByReportIds } from "@/lib/db";
 import { renderEmojiInHtml } from "@/lib/emoji";
 import { sanitizeFediverseHtml } from "@/lib/activitypub/sanitize";
 import { serializeAccount } from "@/lib/mastodon/serializers";
@@ -70,6 +70,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   const actorsMap = await getActorsByIds(env.DB, [...actorIds]);
 
   const attachmentsMap = await getAttachmentsByObjectIds(env.DB, [...objectMap.keys()]);
+  const notesMap = await getReportNotesByReportIds(env.DB, reports.map((r) => r.id));
 
   const result = await Promise.all(
     reports.map(async (r) => {
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest): Promise<Response> {
         emojis,
         domain
       );
-      const notes = (await getReportNotes(env.DB, r.id)).map((n) => ({
+      const notes = (notesMap.get(r.id) ?? []).map((n) => ({
         id: n.id,
         content: n.content,
         // Admin::Report is a Mastodon-shaped API: created_at must be ISO, and

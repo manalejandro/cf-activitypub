@@ -7,7 +7,7 @@
  * ticket is resolved/dismissed according to the verdict.
  */
 
-import { getObjectById } from "@/lib/db";
+import { getObjectsByIds, getReportById } from "@/lib/db";
 import { decodeStatusId } from "@/lib/mastodon/statusId";
 import { evaluateReport } from "./ai";
 import {
@@ -48,9 +48,13 @@ export async function evaluateReportWithAI(env: ModerationEnv, input: ReportAIIn
   let mismatchedOwnership = false;
   let ownedStatuses = 0;
 
-  for (const sid of statusIds) {
-    const decoded = decodeStatusId(sid, domain);
-    const obj = await getObjectById(env.DB, decoded);
+  // One batched read for every reported status: a report can carry many
+  // status ids (the report form offers up to 20), and a round trip per id is
+  // the query-per-status pattern the timeline code is not allowed to make.
+  const decodedIds = statusIds.map((sid) => decodeStatusId(sid, domain));
+  const objects = await getObjectsByIds(env.DB, decodedIds);
+  for (const decoded of decodedIds) {
+    const obj = objects.get(decoded);
     if (!obj) {
       invalidStatuses = true;
       continue;
@@ -61,7 +65,7 @@ export async function evaluateReportWithAI(env: ModerationEnv, input: ReportAIIn
       ownedStatuses += 1;
     }
     reviewedStatuses.push(decoded);
-    if (obj?.content) {
+    if (obj.content) {
       const stripped = obj.content.replace(/<[^>]+>/g, "").trim();
       if (stripped) statusContents.push(stripped);
     }
@@ -158,6 +162,13 @@ export async function evaluateReportWithAI(env: ModerationEnv, input: ReportAIIn
     });
     return;
   }
+
+  // A human may have resolved or dismissed the ticket while the model ran (or
+  // the scheduled cycle already did). Applying a stale verdict would punish an
+  // account for a report that is already closed — dismiss deletes the row,
+  // resolve sets action_taken — so re-read it right before acting.
+  const current = await getReportById(env.DB, reportId);
+  if (!current || current.action_taken) return;
 
   const evidence = statusContents.join("\n---\n").slice(0, 1000);
   const details = { stage: "report", reporterId: reporter.id, targetId: target.id, category, reviewedStatuses, invalidStatuses, mismatchedOwnership, statusContent: evidence, content: evidence };

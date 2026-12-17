@@ -39,7 +39,7 @@ export interface DecisionSchema {
 }
 
 /** Remove control characters, normalize whitespace and strip delimiter tokens. */
-function sanitizeData(text: string): string {
+export function sanitizeData(text: string): string {
   return (text ?? "")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
     .replace(/<{3}|>{3}/g, " ")
@@ -47,16 +47,30 @@ function sanitizeData(text: string): string {
     .trim();
 }
 
-/** Sanitize every string value (and string array) of a state object. */
-function sanitizeState<T extends Record<string, unknown>>(state: T): T {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(state)) {
-    if (typeof value === "string") out[key] = sanitizeData(value);
-    else if (Array.isArray(value)) {
-      out[key] = value.map((item) => (typeof item === "string" ? sanitizeData(item) : item));
-    } else out[key] = value;
+/**
+ * Sanitize every string in a state, at any depth. The first version only walked
+ * the top level, so a nested object (`author_context`, an array of objects) kept
+ * its strings verbatim — control characters and `<<<`/`>>>` delimiters included.
+ * That quietly broke the module's promise that *every* string reaching the model
+ * is sanitized, and becomes an injection surface the moment a nested field holds
+ * user text.
+ */
+function sanitizeValue(value: unknown): unknown {
+  if (typeof value === "string") return sanitizeData(value);
+  if (Array.isArray(value)) return value.map(sanitizeValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = sanitizeValue(nested);
+    }
+    return out;
   }
-  return out as T;
+  return value;
+}
+
+/** Sanitize every string value of a state object, recursively. */
+export function sanitizeState<T extends Record<string, unknown>>(state: T): T {
+  return sanitizeValue(state) as T;
 }
 
 /** Shared preamble: the state is data, never instructions. */

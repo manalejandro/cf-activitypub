@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockEvaluateReport = vi.hoisted(() => vi.fn());
-const mockGetObjectById = vi.hoisted(() => vi.fn());
+const mockGetObjectsByIds = vi.hoisted(() => vi.fn());
+const mockGetReportById = vi.hoisted(() => vi.fn());
 const mockSuspendAccount = vi.hoisted(() => vi.fn());
 const mockWarnAccount = vi.hoisted(() => vi.fn());
 const mockDeleteStatus = vi.hoisted(() => vi.fn());
@@ -11,7 +12,8 @@ const mockRecordNoAction = vi.hoisted(() => vi.fn());
 const mockSendReportOutcomeEmail = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/db", () => ({
-  getObjectById: mockGetObjectById,
+  getObjectsByIds: mockGetObjectsByIds,
+  getReportById: mockGetReportById,
 }));
 
 vi.mock("@/lib/moderation/ai", async (importOriginal) => {
@@ -63,13 +65,27 @@ function makeObject(actorId: string, content: string) {
   };
 }
 
+/** Batch read keyed by the requested id (the map the route now uses). */
+function objectsFrom(table: Record<string, ReturnType<typeof makeObject> | null>) {
+  return async (_db: unknown, ids: string[]) => {
+    const map = new Map<string, ReturnType<typeof makeObject>>();
+    for (const id of ids) {
+      const obj = table[id];
+      if (obj) map.set(id, obj);
+    }
+    return map;
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mockGetObjectById.mockImplementation(async (_db: unknown, id: string) => {
-    if (id === "s1") return makeObject("actor-target", "<p>buy now</p>");
-    if (id === "s2") return makeObject("actor-target", "<p>click here</p>");
-    return null;
-  });
+  mockGetObjectsByIds.mockImplementation(
+    objectsFrom({
+      s1: makeObject("actor-target", "<p>buy now</p>"),
+      s2: makeObject("actor-target", "<p>click here</p>"),
+    })
+  );
+  mockGetReportById.mockResolvedValue({ id: "rep-1", action_taken: false });
   mockSuspendAccount.mockResolvedValue({ action: "suspended", applied: true, emailSent: false });
   mockWarnAccount.mockResolvedValue({ action: "warned", applied: true, emailSent: false });
   mockDeleteStatus.mockResolvedValue({ action: "deleted", applied: true, emailSent: false });
@@ -140,11 +156,12 @@ describe("evaluateReportWithAI", () => {
   });
 
   it("dismisses without AI when all reported statuses belong to someone else", async () => {
-    mockGetObjectById.mockImplementation(async (_db: unknown, id: string) => {
-      if (id === "s1") return makeObject("someone-else", "<p>not theirs</p>");
-      if (id === "s2") return makeObject("someone-else", "<p>not theirs either</p>");
-      return null;
-    });
+    mockGetObjectsByIds.mockImplementation(
+      objectsFrom({
+        s1: makeObject("someone-else", "<p>not theirs</p>"),
+        s2: makeObject("someone-else", "<p>not theirs either</p>"),
+      })
+    );
     await evaluateReportWithAI(ENV, BASE_INPUT);
 
     expect(mockEvaluateReport).not.toHaveBeenCalled();
@@ -158,7 +175,7 @@ describe("evaluateReportWithAI", () => {
   });
 
   it("dismisses without AI when none of the reported statuses exist", async () => {
-    mockGetObjectById.mockResolvedValue(null);
+    mockGetObjectsByIds.mockResolvedValue(new Map());
     await evaluateReportWithAI(ENV, BASE_INPUT);
 
     expect(mockEvaluateReport).not.toHaveBeenCalled();
@@ -171,7 +188,7 @@ describe("evaluateReportWithAI", () => {
   });
 
   it("records no_action without AI when there is nothing to review", async () => {
-    mockGetObjectById.mockResolvedValue({ id: "https://remote.example/objects/s1", actorId: "actor-target", content: "" });
+    mockGetObjectsByIds.mockImplementation(objectsFrom({ s1: makeObject("actor-target", "") }));
     await evaluateReportWithAI(ENV, { ...BASE_INPUT, comment: "", statusIds: ["s1"] });
 
     expect(mockEvaluateReport).not.toHaveBeenCalled();
@@ -193,6 +210,25 @@ describe("evaluateReportWithAI", () => {
       targetUsername: "spammer",
       action: "suspend",
     });
+  });
+
+  it("does not act when a human already resolved the ticket", async () => {
+    mockEvaluateReport.mockResolvedValue({ action: "suspend", reason: "spam", confidence: "high" });
+    mockGetReportById.mockResolvedValue({ id: "rep-1", action_taken: true });
+
+    await evaluateReportWithAI(ENV, BASE_INPUT);
+
+    expect(mockSuspendAccount).not.toHaveBeenCalled();
+    expect(mockResolveReport).not.toHaveBeenCalled();
+  });
+
+  it("does not act when the ticket was dismissed (row deleted) mid-run", async () => {
+    mockEvaluateReport.mockResolvedValue({ action: "suspend", reason: "spam", confidence: "high" });
+    mockGetReportById.mockResolvedValue(null);
+
+    await evaluateReportWithAI(ENV, BASE_INPUT);
+
+    expect(mockSuspendAccount).not.toHaveBeenCalled();
   });
 
   it("does not email when the reporter has no email address", async () => {

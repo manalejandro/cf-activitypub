@@ -11,6 +11,7 @@ const mockGetActorsByIds = vi.hoisted(() => vi.fn());
 const mockGetAttachmentsByObjectIds = vi.hoisted(() => vi.fn());
 const mockGetAllCustomEmojis = vi.hoisted(() => vi.fn());
 const mockGetReportNotes = vi.hoisted(() => vi.fn());
+const mockGetReportNotesByReportIds = vi.hoisted(() => vi.fn());
 const mockCreateReportNote = vi.hoisted(() => vi.fn());
 const mockRequireAdmin = vi.hoisted(() => vi.fn());
 const mockGetAuthenticatedActor = vi.hoisted(() => vi.fn());
@@ -43,6 +44,7 @@ vi.mock("@/lib/db", () => ({
   getAttachmentsByObjectIds: mockGetAttachmentsByObjectIds,
   getAllCustomEmojis: mockGetAllCustomEmojis,
   getReportNotes: mockGetReportNotes,
+  getReportNotesByReportIds: mockGetReportNotesByReportIds,
   createReportNote: mockCreateReportNote,
 }));
 
@@ -100,6 +102,7 @@ beforeEach(() => {
   mockGetAttachmentsByObjectIds.mockResolvedValue(new Map());
   mockGetAllCustomEmojis.mockResolvedValue([]);
   mockGetReportNotes.mockResolvedValue([]);
+  mockGetReportNotesByReportIds.mockResolvedValue(new Map());
 });
 
 // ─── DELETE /api/v1/admin/reports/:id ──────────────────────────────────────
@@ -307,9 +310,11 @@ describe("GET /api/v1/admin/reports", () => {
   it("includes notes and serialized accounts in each report", async () => {
     mockRequireAdmin.mockResolvedValue(true);
     mockDb.__chain.all.mockResolvedValue({ results: [REPORT] });
-    mockGetReportNotes.mockResolvedValue([
-      { id: "n1", report_id: "r1", actor_id: "a-mod", content: "noted", created_at: "2026-01-02T00:00:00.000Z" },
-    ]);
+    // The list batches the notes for the whole page in one call, not one per
+    // report.
+    mockGetReportNotesByReportIds.mockResolvedValue(new Map([
+      ["r1", [{ id: "n1", report_id: "r1", actor_id: "a-mod", content: "noted", created_at: "2026-01-02T00:00:00.000Z" }]],
+    ]));
     // The list route resolves the target/reporter (and any status authors) in
     // one batched `getActorsByIds` call, not a per-row `getActorById`.
     mockGetActorsByIds.mockResolvedValue(new Map([
@@ -336,6 +341,6 @@ describe("GET /api/v1/admin/reports", () => {
     expect(body.reports[0].notes).toEqual([
       { id: "n1", content: "noted", created_at: "2026-01-02T00:00:00.000Z" },
     ]);
-    expect(mockGetReportNotes).toHaveBeenCalledWith(mockDb, "r1");
+    expect(mockGetReportNotesByReportIds).toHaveBeenCalledWith(mockDb, ["r1"]);
   });
 });

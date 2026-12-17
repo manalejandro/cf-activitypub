@@ -2242,12 +2242,51 @@ export async function createReportNote(db: D1Database, id: string, reportId: str
     .run();
 }
 
-export async function getReportNotes(db: D1Database, reportId: string): Promise<{ id: string; report_id: string; actor_id: string; content: string; created_at: string }[]> {
+export interface ReportNoteRow {
+  id: string;
+  report_id: string;
+  actor_id: string;
+  content: string;
+  created_at: string;
+}
+
+export async function getReportNotes(db: D1Database, reportId: string): Promise<ReportNoteRow[]> {
   const rows = await db
     .prepare("SELECT id, report_id, actor_id, content, created_at FROM report_notes WHERE report_id = ? ORDER BY created_at ASC")
     .bind(reportId)
-    .all<{ id: string; report_id: string; actor_id: string; content: string; created_at: string }>();
+    .all<ReportNoteRow>();
   return rows.results;
+}
+
+/**
+ * Batch variant: one query for a page of reports. The admin report list used
+ * the singular helper inside its per-report map, which is one round trip per
+ * row (≤40 a page); this keeps it at one.
+ */
+export async function getReportNotesByReportIds(
+  db: D1Database,
+  reportIds: string[]
+): Promise<Map<string, ReportNoteRow[]>> {
+  const map = new Map<string, ReportNoteRow[]>();
+  const unique = [...new Set(reportIds)].filter(Boolean);
+  if (unique.length === 0) return map;
+  for (let i = 0; i < unique.length; i += 900) {
+    const chunk = unique.slice(i, i + 900);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = await db
+      .prepare(
+        `SELECT id, report_id, actor_id, content, created_at FROM report_notes
+          WHERE report_id IN (${placeholders}) ORDER BY created_at ASC`
+      )
+      .bind(...chunk)
+      .all<ReportNoteRow>();
+    for (const row of rows.results ?? []) {
+      const list = map.get(row.report_id);
+      if (list) list.push(row);
+      else map.set(row.report_id, [row]);
+    }
+  }
+  return map;
 }
 
 // ─────────────────────────────────────────
@@ -5698,6 +5737,10 @@ export async function cleanupUnusedOAuthApps(
   const appAgeHours = options.appAgeHours ?? 1;
   const probeTokenAgeHours = options.probeTokenAgeHours ?? 24;
   const limit = options.limit ?? 200;
+  // `expires_at` is ISO (the token writers bind toISOString); `created_at` is the
+  // DB shape. Comparing each bare keeps the indexes and stops the two shapes
+  // from being compared to each other through a `datetime()` wrapper.
+  const nowIso = new Date().toISOString();
 
   const tokens = await db
     .prepare(
@@ -5705,20 +5748,20 @@ export async function cleanupUnusedOAuthApps(
          SELECT id FROM oauth_tokens
          WHERE actor_id IS NULL
            AND (
-             datetime(created_at) < datetime('now', ?)
-             OR (expires_at IS NOT NULL AND datetime(expires_at) < datetime('now'))
+             created_at < datetime('now', ?)
+             OR (expires_at IS NOT NULL AND expires_at < ?)
            )
          LIMIT ?
        )`
     )
-    .bind(`-${probeTokenAgeHours} hours`, limit)
+    .bind(`-${probeTokenAgeHours} hours`, nowIso, limit)
     .run();
 
   const apps = await db
     .prepare(
       `DELETE FROM oauth_apps WHERE id IN (
          SELECT a.id FROM oauth_apps a
-         WHERE datetime(a.created_at) < datetime('now', ?)
+         WHERE a.created_at < datetime('now', ?)
            AND NOT EXISTS (
              SELECT 1 FROM oauth_tokens t
              WHERE t.app_id = a.id AND t.actor_id IS NOT NULL
@@ -5726,12 +5769,12 @@ export async function cleanupUnusedOAuthApps(
            AND NOT EXISTS (
              SELECT 1 FROM oauth_tokens t
              WHERE t.app_id = a.id AND t.actor_id IS NULL
-               AND (t.expires_at IS NULL OR datetime(t.expires_at) > datetime('now'))
+               AND (t.expires_at IS NULL OR t.expires_at > ?)
            )
          LIMIT ?
        )`
     )
-    .bind(`-${appAgeHours} hours`, limit)
+    .bind(`-${appAgeHours} hours`, nowIso, limit)
     .run();
 
   return { apps: apps.meta?.changes ?? 0, tokens: tokens.meta?.changes ?? 0 };

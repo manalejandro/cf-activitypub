@@ -143,9 +143,13 @@ export function serializeAccount(
   // header fall back to the instance defaults. The files stay in R2 (a
   // reinstatement brings them back), they are simply not served — moderation
   // must not keep distributing what the account uploaded.
+  // The reserved instance actor advertises the instance logo in its AP document
+  // (buildActor), so the REST shape has to match: otherwise a client showing the
+  // instance account renders the generic avatar while peers see the logo.
+  const reservedAvatar = actor.reserved ? `https://${localDomain}/logo-512.png` : null;
   const avatarUrl = actor.suspended
     ? `https://${localDomain}${DEFAULT_AVATAR}`
-    : actor.avatarCacheUrl ?? actor.avatarUrl ?? `https://${localDomain}${DEFAULT_AVATAR}`;
+    : actor.avatarCacheUrl ?? actor.avatarUrl ?? reservedAvatar ?? `https://${localDomain}${DEFAULT_AVATAR}`;
   const headerUrl = actor.suspended
     ? `https://${localDomain}${DEFAULT_HEADER}`
     : actor.headerCacheUrl ?? actor.headerUrl ?? `https://${localDomain}${DEFAULT_HEADER}`;

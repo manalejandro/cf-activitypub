@@ -359,6 +359,17 @@ describe("serializeAccount local linkification", () => {
     expect(acct.note).toContain("<br />");
   });
 
+  it("advertises the instance logo for the reserved instance actor", () => {
+    // The AP document already carries it (buildActor); the REST shape must
+    // agree or a client shows the generic avatar while peers see the logo.
+    expect(serializeAccount({ ...localAuthor, reserved: true }, "local.example").avatar).toBe(
+      "https://local.example/logo-512.png"
+    );
+    expect(serializeAccount(localAuthor, "local.example").avatar).toBe("https://local.example/default-avatar.png");
+    const uploaded = { ...localAuthor, avatarUrl: "https://local.example/media/a.webp" };
+    expect(serializeAccount(uploaded, "local.example").avatar).toBe("https://local.example/media/a.webp");
+  });
+
   it("linkifies local field values but not remote ones", () => {
     const fields: ActorField[] = [{ id: "f1", actorId: localAuthor.id, name: "Web", value: "https://example.com", position: 0, verifiedAt: null, createdAt: "2026-01-01T00:00:00.000Z" }];
     const acct = serializeAccount(localAuthor, "local.example", { fields });

@@ -141,7 +141,7 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
       .prepare(
         `SELECT id, username, email, last_active_at FROM actors
          WHERE ${baseWhere} AND email IS NOT NULL AND email_verified = 1
-           AND datetime(last_active_at) <= datetime(?)
+           AND last_active_at <= ?
          ORDER BY last_active_at ASC LIMIT ?`
       )
       .bind(warn7Before, WARN_BATCH)
@@ -186,7 +186,7 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
   const expiring = await env.DB
     .prepare(
       `SELECT id, username, email, last_active_at FROM actors
-       WHERE ${baseWhere} AND datetime(last_active_at) <= datetime(?)
+       WHERE ${baseWhere} AND last_active_at <= ?
          ${COOLDOWN_WHERE_SQL}
        ORDER BY last_active_at ASC LIMIT ?`
     )
@@ -228,7 +228,7 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
       `SELECT id, username FROM actors
        WHERE is_local = 1 AND suspended = 1 AND COALESCE(reserved, 0) = 0 AND COALESCE(memorial, 0) = 0
          AND role = 'user' AND suspended_at IS NOT NULL
-         AND datetime(suspended_at) <= datetime(?)
+         AND suspended_at <= ?
        ORDER BY suspended_at ASC LIMIT ?`
     )
     .bind(purgeBefore, PURGE_BATCH)
@@ -273,7 +273,7 @@ export async function sweepExpiredAccounts(env: AccountExpirationEnv): Promise<E
        WHERE is_local = 0 AND suspended = 1 AND COALESCE(memorial, 0) = 0
          AND COALESCE(suspension_origin, 'local') NOT IN ('remote', 'domain')
          AND suspended_at IS NOT NULL
-         AND datetime(suspended_at) <= datetime(?)
+         AND suspended_at <= ?
        ORDER BY suspended_at ASC LIMIT ?`
     )
     .bind(purgeBefore, REMOTE_PURGE_BATCH)

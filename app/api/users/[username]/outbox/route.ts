@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server";
 import { activityJson, notFound } from "@/lib/cf";
-import { getActorByUsername, getActorStatuses, getAttachmentsByObjectIds, getActorById, getObjectById, getPollsByObjectIds, countActorPublicStatuses } from "@/lib/db";
+import { getActorByUsername, getActorStatuses, getAttachmentsByObjectIds, getActorById, getObjectsByIds, getPollsByObjectIds, countActorPublicStatuses } from "@/lib/db";
 import { buildNote, buildCreate, buildOrderedCollection, buildOrderedCollectionPage, actorIRI, conversationFromRaw, editedAtIso } from "@/lib/activitypub/utils";
 import { toAPAttachment } from "@/lib/activitypub/attachments";
 import { applyPollToNote } from "@/lib/activitypub/polls";
@@ -102,8 +102,11 @@ export async function GET(
         )
         .bind(actor.id)
         .all<{ id: string }>();
-      const loaded = await Promise.all(oldest.results.map((row) => getObjectById(env.DB, row.id)));
-      statuses = loaded.filter((s): s is NonNullable<typeof s> => s !== null).reverse();
+      const loadedMap = await getObjectsByIds(env.DB, oldest.results.map((row) => row.id));
+      statuses = oldest.results
+        .map((row) => loadedMap.get(row.id))
+        .filter((s): s is NonNullable<typeof s> => s !== null)
+        .reverse();
     } else {
       const maxId = page !== "true" ? page : undefined;
       const entries = await getActorStatuses(env.DB, actor.id, 20, maxId);
