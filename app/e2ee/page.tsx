@@ -154,7 +154,7 @@ interface KeyPackage {
 }
 
 interface E2eeData {
-  me: { id: string; username: string; acct: string; acctFull: string } & Sender;
+  me: { id: string; username: string; acct: string; acctFull: string; roles?: { name: string }[] } & Sender;
   baseUrl: string;
   keyPackagesUrl: string;
   messagesUrl: string;
@@ -632,7 +632,7 @@ export default function E2EEPage() {
   }
 
   return (
-    <PageLayout sidebar={<Sidebar me={{ username: data.me.username, display_name: data.me.displayName, acct: data.me.acct }} currentPath="/e2ee" />}>
+    <PageLayout sidebar={<Sidebar me={{ username: data.me.username, display_name: data.me.displayName, acct: data.me.acct, avatar: data.me.avatarUrl ?? undefined, roles: data.me.roles ?? [] }} currentPath="/e2ee" />}>
       {/* Cabecera */}
       <div style={{ padding: "1.25rem 1rem", borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>

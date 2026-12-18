@@ -2,7 +2,7 @@ import { json, getBaseUrl } from "@/lib/cf";
 import { toIsoOrNull } from "@/lib/dates";
 import { getAuthenticatedActor } from "@/lib/auth";
 import {
-  getActorById,
+  getActorsByIds,
   getMlsMessagesByRecipient,
   getMlsKeyPackagesByActor,
   getMlsConversationsByRecipient,
@@ -30,12 +30,15 @@ export async function GET(request: NextRequest): Promise<Response> {
   const keyPackages = await getMlsKeyPackagesByActor(env.DB, actor.id, false);
   const conversations = await getMlsConversationsByRecipient(env.DB, actor.id);
 
-  // Resolve sender display info in one pass (mirrors how timeline statuses embed accounts).
+  // Resolve sender display info in one batched read. A conversation can list up
+  // to 100 messages, so a per-message `getActorById` was one round trip per
+  // sender (the timeline rule applies here too).
   const senderMap = new Map<string, { id: string; username: string; acct: string; displayName: string; avatarUrl: string | null }>();
   const hostname = new URL(baseUrl).hostname;
   const ids = [...new Set(messages.map((m) => m.actorId))];
+  const senders = await getActorsByIds(env.DB, ids);
   for (const id of ids) {
-    const sender = await getActorById(env.DB, id);
+    const sender = senders.get(id);
     senderMap.set(id, sender
       ? {
           id: sender.id,
@@ -56,6 +59,10 @@ export async function GET(request: NextRequest): Promise<Response> {
       displayName: actor.displayName ?? actor.username,
       avatarUrl: actor.avatarUrl,
       acctFull: `${actor.username}@${domain}`,
+      // The sidebar decides whether to show the Emojis/Admin sections from
+      // this list. Without it the E2EE page received a crafted `me` with no
+      // roles and every staff entry disappeared.
+      roles: actor.role && actor.role !== "user" ? [{ name: actor.role }] : [],
     },
     baseUrl,
     keyPackagesUrl: `${baseUrl}/users/${actor.username}/keyPackages`,
