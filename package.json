@@ -1,6 +1,6 @@
 {
   "name": "cf-activitypub",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "private": true,
   "type": "module",
   "repository": {
@@ -28,7 +28,7 @@
     "db:drop": "cf d1 query \"${CF_D1_DATABASE_ID:?set CF_D1_DATABASE_ID to the D1 database UUID}\" --sql=\"$(cat lib/db/drop.sql)\""
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.203",
+    "@ai-sdk/react": "^4.0.211",
     "@cloudflare/ai-chat": "0.12.3",
     "@use-gpu/webgpu": "^0.21.0",
     "@xyflow/react": "^12.12.1",
@@ -47,9 +47,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^2.0.3",
-    "@cloudflare/vitest-plugin": "^1.11.3",
-    "@cloudflare/workers-types": "^5.20261214.1",
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@next/eslint-plugin-next": "16.2.4",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^7.0.1",
@@ -62,7 +62,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitejs/plugin-rsc": "^0.5.41",
     "@webgpu/types": "^0.1.74",
-    "cf": "^1.1.0",
+    "cf": "^1.2.0",
     "eslint": "^9.39.5",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
