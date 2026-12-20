@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { PageLayout } from "@/components/PageLayout";
 import { SettingsHeader } from "@/components/SettingsHeader";
 import { PaletteSettings } from "@/components/PaletteSettings";
+import { SpeechSettings } from "@/components/SpeechSettings";
 import { useLocale } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { getToken } from "@/lib/client-api";
@@ -246,6 +247,8 @@ export default function SettingsPage() {
             />
             <label htmlFor="spoilers" style={{ fontSize: "0.875rem" }}>{t.settings_expand_spoilers}</label>
           </div>
+
+          <SpeechSettings />
 
           {/* Calls: the reachability policy, the media callers may use and the
               playback volume. Enforced by lib/calls/policy.ts on both the local

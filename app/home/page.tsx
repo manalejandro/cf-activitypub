@@ -24,6 +24,7 @@ import { useTagAutocomplete, TagAutocompleteDropdown } from "@/components/TagAut
 import { EditStatusModal } from "@/components/EditStatusModal";
 import { BackToTop } from "@/components/BackToTop";
 import { Icon } from "@/components/Icon";
+import { DictationButton } from "@/components/DictationButton";
 import { VisibilityPicker } from "@/components/VisibilityPicker";
 import { LicensePicker } from "@/components/LicensePicker";
 import { AnnouncementsBanner } from "@/components/AnnouncementsBanner";
@@ -510,6 +511,18 @@ export default function HomePage() {
     setTimeout(() => { ta.focus(); ta.setSelectionRange(start + emoji.length, start + emoji.length); }, 0);
   }, [composing]);
 
+  const handleDictation = useCallback((chunk: string) => {
+    if (posting) return;
+    setComposing((prev) => (prev.trim() ? `${prev.trimEnd()} ${chunk}` : chunk));
+    setTimeout(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      const end = ta.value.length;
+      ta.setSelectionRange(end, end);
+    }, 0);
+  }, [posting]);
+
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -858,6 +871,13 @@ export default function HomePage() {
                   multiple
                   style={{ display: "none" }}
                   onChange={handleFileChange}
+                />
+                {/* Dictation: fills the composer with recognised speech. */}
+                <DictationButton
+                  onTranscript={handleDictation}
+                  disabled={posting}
+                  stop={posting}
+                  size="1.15rem"
                 />
                 {/* CW button */}
                 <button

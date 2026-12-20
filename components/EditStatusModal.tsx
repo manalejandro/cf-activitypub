@@ -11,6 +11,7 @@ import { useAccountAutocomplete, AccountAutocompleteDropdown } from "@/component
 import { useTagAutocomplete, TagAutocompleteDropdown } from "@/components/TagAutocomplete";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Icon } from "@/components/Icon";
+import { DictationButton } from "@/components/DictationButton";
 import type { Status, MediaAttachment } from "@/components/StatusCard";
 import { useLimits } from "@/lib/limits-client";
 import { mediaChipIcon, uploadMediaFiles } from "@/lib/media/upload-client";
@@ -160,6 +161,18 @@ export function EditStatusModal({
     setText((prev) => prev + emoji);
     setEmojiOpen(false);
     textareaRef.current?.focus();
+  }
+
+  function handleDictation(chunk: string) {
+    if (busy) return;
+    setText((prev) => (prev.trim() ? `${prev.trimEnd()} ${chunk}` : chunk));
+    setTimeout(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      const end = ta.value.length;
+      ta.setSelectionRange(end, end);
+    }, 0);
   }
 
   async function handleSave() {
@@ -493,6 +506,12 @@ export function EditStatusModal({
             {uploading ? <Icon name="hourglass" spin size="1rem" /> : <Icon name="paperclip" size="1rem" />}
           </button>
           <input ref={fileRef} type="file" accept="image/*,video/*,audio/*,application/pdf,text/plain,.pdf,.txt" multiple style={{ display: "none" }} onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
+          <DictationButton
+            onTranscript={handleDictation}
+            disabled={busy}
+            stop={busy}
+            size="1rem"
+          />
           <button
             type="button"
             className="btn btn-ghost btn-sm"

@@ -27,6 +27,7 @@ import { documentIcon, formatBytes, mediaFileName } from "@/lib/media/upload-cli
 import { MediaPlayer } from "./MediaPlayer";
 import { MAX_LANG_CODE_CHARS } from "@/lib/constants";
 import { avatarInitial } from "@/lib/avatar";
+import { StatusSpeakButton } from "@/components/StatusSpeakButton";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1316,6 +1317,7 @@ function StatusCardInner({
               <Icon name="quote-left" />
             </button>
           )}
+          <StatusSpeakButton status={status} />
           {status.language && !(me && me.id === status.account.id) && status.language.slice(0, MAX_LANG_CODE_CHARS) !== locale.slice(0, MAX_LANG_CODE_CHARS) && (
             <button
               className="btn btn-ghost btn-sm"

@@ -12,6 +12,7 @@ import { useTagAutocomplete, TagAutocompleteDropdown } from "@/components/TagAut
 import { StatusCard } from "@/components/StatusCard";
 import { RichText } from "@/components/RichText";
 import { Icon } from "@/components/Icon";
+import { DictationButton } from "@/components/DictationButton";
 import { DisplayName } from "@/components/DisplayName";
 import { MemoRichText } from "@/components/RichText";
 import { renderEmojiInHtml } from "@/lib/emoji";
@@ -228,6 +229,18 @@ function ReplyBox({
     setText(next);
     setTimeout(() => { ta.focus(); ta.setSelectionRange(start + emoji.length, start + emoji.length); }, 0);
   }, [text]);
+
+  const handleDictation = useCallback((chunk: string) => {
+    if (submitting) return;
+    setText((prev) => (prev.trim() ? `${prev.trimEnd()} ${chunk}` : chunk));
+    setTimeout(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      const end = ta.value.length;
+      ta.setSelectionRange(end, end);
+    }, 0);
+  }, [submitting]);
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
@@ -516,6 +529,12 @@ function ReplyBox({
               </div>
               <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: "1.05rem", padding: "0.2rem 0.35rem" }} onClick={() => fileInputRef.current?.click()} disabled={mediaFiles.length >= limits.maxMediaAttachments || uploadingMedia || pollMode} title={t.composer_attach.replace("{value}", String(limits.maxMediaAttachments))} aria-label={t.composer_attach.replace("{value}", String(limits.maxMediaAttachments))}>{uploadingMedia ? <Icon name="hourglass" spin size="1.05rem" /> : <Icon name="paperclip" size="1.05rem" />}</button>
               <input ref={fileInputRef} type="file" accept="image/*,video/*,audio/*,application/pdf,text/plain,.pdf,.txt" multiple style={{ display: "none" }} onChange={handleFileChange} />
+              <DictationButton
+                onTranscript={handleDictation}
+                disabled={submitting}
+                stop={submitting}
+                size="1.05rem"
+              />
               <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: "1.05rem", padding: "0.2rem 0.35rem", background: showCw ? "var(--accent-bg)" : undefined }} onClick={() => setShowCw((v) => !v)} title={t.cw_placeholder} aria-label={t.cw_placeholder} aria-pressed={showCw}><Icon name="exclamation-triangle" size="1.05rem" /></button>
               <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: "1.05rem", padding: "0.2rem 0.35rem", background: pollMode ? "var(--accent-bg)" : undefined }} onClick={() => setPollMode((v) => !v)} disabled={mediaFiles.length > 0} title={t.composer_poll} aria-label={t.composer_poll} aria-pressed={pollMode}><Icon name="bar-chart" size="1.05rem" /></button>
               <VisibilityPicker value={visibility} onChange={(v) => setVisibility(v)} direction="up" />

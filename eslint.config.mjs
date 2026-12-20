@@ -184,6 +184,7 @@ const eslintConfig = defineConfig([
       "lib/media/remote-playback.ts",
       "lib/mls/keypackage.ts",
       "lib/palettes.ts",
+      "lib/speech-client.ts",
       "lib/streaming/use-new-statuses.ts",
       "lib/streaming/use-timeline-cache.ts",
       "lib/streaming/use-timeline-stream.ts",

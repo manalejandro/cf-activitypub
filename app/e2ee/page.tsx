@@ -8,6 +8,7 @@ import { PageLayout } from "@/components/PageLayout";
 import { Sidebar } from "@/components/Sidebar";
 import { StatusCard, type Status, type Account, type Me } from "@/components/StatusCard";
 import { Icon, type IconName } from "@/components/Icon";
+import { DictationButton } from "@/components/DictationButton";
 import {
   generateKeyPackage,
   storeSessionInitKey,
@@ -574,6 +575,11 @@ export default function E2EEPage() {
     }
   }
 
+  function handleDictation(chunk: string) {
+    if (sending) return;
+    setPlain((prev) => (prev.trim() ? `${prev.trimEnd()} ${chunk}` : chunk));
+  }
+
   // The card lists are memoised so typing in the composer does not rebuild
   // them (each card's status is derived from `data`). `handleDelete` closes
   // over `data`/`t`, so it is read through a ref to keep the memo deps stable.
@@ -754,9 +760,12 @@ export default function E2EEPage() {
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
             <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>{t.e2ee_crypto_note}</span>
-            <button className="btn btn-primary btn-sm" onClick={handleSend} disabled={sending || !plain.trim() || !resolvedIri}>
-              {sending ? "…" : t.e2ee_send_cta}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <DictationButton onTranscript={handleDictation} disabled={sending} stop={sending} size="1rem" />
+              <button className="btn btn-primary btn-sm" onClick={handleSend} disabled={sending || !plain.trim() || !resolvedIri}>
+                {sending ? "…" : t.e2ee_send_cta}
+              </button>
+            </div>
           </div>
           {sendMsg && <p style={{ margin: 0, fontSize: "0.82rem", color: sendMsg.ok ? "var(--success)" : "var(--danger)", wordBreak: "break-word" }}>{sendMsg.text}</p>}
         </div>
