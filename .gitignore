@@ -6,6 +6,7 @@
 # Local dev / deploy variables: the real files may hold secrets, the documented
 # reference is committed.
 .dev.vars*
+!.dev.vars.example
 .env*
 !.env.example
 /.pnp

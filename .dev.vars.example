@@ -1,0 +1,76 @@
+# Dev/test variables for the workers Vitest project — copy to `.dev.vars`:
+#
+#   cp .dev.vars.example .dev.vars
+#
+# In mode "test" the workers test project reads ONLY `.dev.vars` (never `.env`,
+# which holds the deployment values): `cloudflare.config.ts` turns the
+# documented names below into text bindings. Copied verbatim, the full suite
+# passes (`npx vitest run`).
+#
+# Never put secrets here (TURNSTILE_SECRET, VAPID_PRIVATE_KEY, ADMIN_TOKEN,
+# CALLS_TURN_KEY_ID, CALLS_API_TOKEN): no test needs them. The real `.dev.vars`
+# is gitignored — keep it that way; this example is the committed reference.
+# `npm run check:env` checks it alongside `.env.example`.
+
+# ─── Instance identity ────────────────────────────────────────────────────────
+INSTANCE_TITLE = "manalejandro's CF ActivityPub"
+INSTANCE_DESCRIPTION = "A federated social network powered by ActivityPub and Cloudflare"
+# Keep in sync with package.json's version.
+INSTANCE_VERSION = "1.6.9"
+# Pinned by test/db.workers.test.ts ("exposes the .dev.vars values"): the workers
+# tests build actor ids and object IRIs from it. Do not change.
+INSTANCE_URL = "https://cf-ap.com"
+NODE_ENV = "production"
+
+# ─── Email, push, captcha and translation ─────────────────────────────────────
+# Optional features: no test reads these from the environment. Public values
+# only — the matching secrets stay out of this file (see the header). Empty
+# VAPID_PUBLIC_KEY/TURNSTILE_SITE_KEY disable push/captcha locally, which is
+# exactly what the suite expects.
+VAPID_PUBLIC_KEY = ""
+VAPID_EMAIL = "mailto:admin@cf-ap.com"
+TURNSTILE_SITE_KEY = ""
+FROM_EMAIL = "noreply@cf-ap.com"
+# LibreTranslate endpoint for the translate button; empty disables it.
+LIBRETRANSLATE_URL = ""
+
+# ─── Limits and cron budgets (the values the suite runs with) ─────────────────
+# Tests read limits through resolveLimits(env), so they adapt to these values;
+# they are the dev/test tuning, not necessarily the deployment ones (.env).
+AI_DAILY_BUDGET = "1000"
+GRAPH_MAX_NODES = "1000"
+INSTANCE_REFRESH_BATCH = "3"
+SHARED_INBOX_BATCH = "5"
+# Must stay "true": the media-cache workers tests assert against a live queue,
+# and the deployment value in .env is "false".
+MEDIA_CACHE_ENABLED = "true"
+MEDIA_CACHE_DAYS = "7"
+MEDIA_CACHE_PROFILE_DAYS = "30"
+MEDIA_CACHE_MAX_BYTES = "1737418240"
+MEDIA_CACHE_MAX_OBJECT_BYTES = "103809024"
+MEDIA_CACHE_MAX_IMAGE_BYTES = "16777216"
+MEDIA_CACHE_FETCH_BATCH = "100"
+MEDIA_CACHE_MIN_ENTRIES = "20"
+MEDIA_CACHE_COLD_DAYS = "3"
+MEDIA_CACHE_COLD_MAX_HITS = "5"
+MEDIA_CACHE_STRIP_METADATA = "true"
+MEDIA_CACHE_MAX_HOLD_MINUTES = "30"
+LINK_PREVIEW_ENABLED = "true"
+LINK_PREVIEW_FETCH_BATCH = "10"
+LINK_PREVIEW_DAYS = "14"
+LINK_PREVIEW_MAX_BYTES = "2097152"
+# Retention is opt-in; the storage-retention tests clear/restore these bindings
+# themselves, so a configured value here is safe.
+DB_RETENTION_DAYS = "60"
+INSTANCE_REFRESH_DAYS = "7"
+INSTANCE_DORMANT_DAYS = "30"
+MAX_STATUS_CHARS=1000
+
+# ─── Secrets (never commit values; no test needs them) ────────────────────────
+# Set these only in your local, gitignored `.dev.vars` if you want the feature
+# while developing:
+#TURNSTILE_SECRET=
+#VAPID_PRIVATE_KEY=
+#ADMIN_TOKEN=
+#CALLS_TURN_KEY_ID=
+#CALLS_API_TOKEN=

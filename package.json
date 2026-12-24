@@ -28,7 +28,7 @@
     "db:drop": "cf d1 query \"${CF_D1_DATABASE_ID:?set CF_D1_DATABASE_ID to the D1 database UUID}\" --sql=\"$(cat lib/db/drop.sql)\""
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.211",
+    "@ai-sdk/react": "^4.0.216",
     "@cloudflare/ai-chat": "0.12.3",
     "@use-gpu/webgpu": "^0.21.0",
     "@xyflow/react": "^12.12.1",
@@ -47,8 +47,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^2.2.0",
-    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261217.1",
     "@next/eslint-plugin-next": "16.2.4",
     "@tailwindcss/postcss": "^4.3.5",
@@ -56,13 +56,13 @@
     "@testing-library/react": "^16.3.3",
     "@types/d3-force": "^3.0.10",
     "@types/leaflet": "^1.9.23",
-    "@types/node": "^20.19.43",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "@vitejs/plugin-rsc": "^0.5.41",
     "@webgpu/types": "^0.1.74",
-    "cf": "^1.2.0",
+    "cf": "^1.4.0",
     "eslint": "^9.39.5",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
@@ -73,8 +73,8 @@
     "swagger-ui-dist": "^5.36.0",
     "tailwindcss": "^4",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
     "vitest": "^4.1.12"
   }
 }
