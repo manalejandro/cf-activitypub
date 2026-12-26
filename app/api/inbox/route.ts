@@ -30,7 +30,11 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   let body: Record<string, unknown>;
   try {
-    body = JSON.parse(rawBody);
+    const parsed: unknown = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return json({ error: "Invalid JSON body" }, 400);
+    }
+    body = parsed as Record<string, unknown>;
   } catch {
     return json({ error: "Invalid JSON body" }, 400);
   }

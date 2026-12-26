@@ -35,7 +35,12 @@ describe("safeHttpUrl / safeHttpsUrl", () => {
     expect(safeHttpUrl("HTTP://Example.COM/a b")).toBe("http://example.com/a%20b");
     expect(safeHttpsUrl("http://example.com/a")).toBeNull();
     expect(safeHttpsUrl("https://example.com/a")).toBe("https://example.com/a");
-    expect(safeHttpUrl(`https://example.com/${"a".repeat(4000)}`, 100)).toHaveLength(100);
+    expect(safeHttpUrl(`https://example.com/${"a".repeat(4000)}`, 100)).toBeNull();
+    const boundary = "https://example.com/a%20b";
+    expect(safeHttpUrl("https://example.com/a b", boundary.length)).toBe(boundary);
+    expect(safeHttpUrl("https://example.com/a b", boundary.length - 1)).toBeNull();
+    expect(safeMediaUrl("/api/media/" + "a".repeat(100), 20)).toBeNull();
+    expect(safeMediaUrl('/api/media/a b.png')).toBe("/api/media/a%20b.png");
   });
 });
 
@@ -81,6 +86,8 @@ describe("sameOriginRedirect", () => {
     expect(sameOriginRedirect("/settings", ORIGIN)).toBe("/settings");
     expect(sameOriginRedirect("/statuses/123?x=1#y", ORIGIN)).toBe("/statuses/123?x=1#y");
     expect(sameOriginRedirect("https://cf-ap.com/home", ORIGIN)).toBe("/home");
+    const path = sameOriginRedirect("/settings?x=1#y", ORIGIN);
+    expect(new URL(path, ORIGIN).href).toBe(ORIGIN + "/settings?x=1#y");
   });
 
   it("refuses the backslash trick that browsers normalize off-origin", () => {

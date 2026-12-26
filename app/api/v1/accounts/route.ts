@@ -227,6 +227,13 @@ export async function POST(request: NextRequest): Promise<Response> {
   // verification" — that was letting bots create verified accounts.
   const emailVerified = false;
 
+  // Validate applicable token permissions before creating any account.
+  const { client_id } = body;
+  const app = !webRegistration && client_id ? await getOAuthAppByClientId(env.DB, client_id) : null;
+  if (!webRegistration && client_id && !app) return json({ error: "invalid_client" }, 400);
+  const grantedScope = webRegistration ? "read" : clampScope(body.scope, app?.scopes, "read write follow push");
+  if (grantedScope === null) return json({ error: "invalid_scope" }, 400);
+
   await createActor(env.DB, {
     id: actorId,
     username: username.toLowerCase(),
@@ -421,8 +428,6 @@ export async function POST(request: NextRequest): Promise<Response> {
   // API registration: issue the access token like Mastodon does. It stays
   // unusable until the address is confirmed (getAuthenticatedActor rejects
   // unverified accounts), so clients must wait for the user to click the link.
-  const { client_id } = body;
-  const app = client_id ? await getOAuthAppByClientId(env.DB, client_id) : null;
   const accessToken = generateSecureToken();
   const now = Math.floor(Date.now() / 1000);
   const expiresIn = 3600 * 24 * 30;
@@ -433,7 +438,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     actorId,
     accessToken,
     refreshToken: null,
-    scope: clampScope(body.scope, app?.scopes, "read write follow push"),
+    scope: grantedScope,
     expiresAt: new Date((now + expiresIn) * 1000).toISOString(),
     createdAt: new Date().toISOString(),
   });
@@ -441,7 +446,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   return json({
     access_token: accessToken,
     token_type: "Bearer",
-    scope: clampScope(body.scope, app?.scopes, "read write follow push"),
+    scope: grantedScope,
     created_at: now,
   }, 200);
 }

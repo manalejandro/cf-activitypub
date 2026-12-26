@@ -59,8 +59,8 @@ describe("D1 binding", () => {
 });
 
 describe("KV and R2 bindings", () => {
-  it("exposes the .dev.vars values", () => {
-    expect(env.INSTANCE_URL).toBe("https://cf-ap.com");
+  it("exposes the deterministic local test origin", () => {
+    expect(env.INSTANCE_URL).toBe("https://local.example.test");
   });
 
   it("round-trips KV values and R2 objects", async () => {

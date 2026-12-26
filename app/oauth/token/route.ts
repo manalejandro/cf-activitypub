@@ -13,11 +13,20 @@ export async function POST(request: NextRequest): Promise<Response> {
   let body: Record<string, string> = {};
   const contentType = request.headers.get("Content-Type") ?? "";
 
-  if (contentType.includes("application/json")) {
-    body = await request.json();
-  } else {
-    const form = await request.formData();
-    body = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
+  try {
+    if (contentType.includes("application/json")) {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+        Object.values(parsed).some(value => typeof value !== "string")) {
+        return json({ error: "invalid_request", error_description: "Invalid request body" }, 400);
+      }
+      body = parsed as Record<string, string>;
+    } else {
+      const form = await request.formData();
+      body = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
+    }
+  } catch {
+    return json({ error: "invalid_request", error_description: "Invalid request body" }, 400);
   }
 
   const grantType = body.grant_type;
@@ -137,12 +146,13 @@ export async function POST(request: NextRequest): Promise<Response> {
 
     const app = client_id ? await getOAuthAppByClientId(env.DB, client_id) : null;
 
-    // Verify client_secret if app was found
-    if (app && client_secret && !timingSafeEqualStr(app.clientSecret, client_secret)) {
+    // A supplied client ID may not silently turn into an unregistered client.
+    if ((client_id && !app) || (app && client_secret && !timingSafeEqualStr(app.clientSecret, client_secret))) {
       return json({ error: "invalid_client", error_description: "Invalid client credentials" }, 401);
     }
 
     const grantedScope = clampScope(body.scope, app?.scopes, "read write follow push");
+    if (grantedScope === null) return json({ error: "invalid_scope" }, 400);
 
     const accessToken = generateSecureToken();
     const refreshToken = generateSecureToken();
@@ -189,6 +199,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     // App-level tokens have no user behind them (anonymous public reads): never
     // grant them write scope, whatever the app registered for.
     const scope = clampScope("read", app.scopes, "read");
+    if (scope === null) return json({ error: "invalid_scope" }, 400);
     const accessToken = generateSecureToken();
     const now = Math.floor(Date.now() / 1000);
 
@@ -231,6 +242,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     };
     try {
       payload = JSON.parse(raw);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+          typeof payload.actorId !== "string" || typeof payload.appId !== "string" ||
+          typeof payload.scope !== "string" || typeof payload.redirectUri !== "string") {
+        return json({ error: "invalid_grant" }, 400);
+      }
     } catch {
       return json({ error: "invalid_grant" }, 400);
     }
@@ -261,8 +277,6 @@ export async function POST(request: NextRequest): Promise<Response> {
       }
     }
 
-    await env.KV.delete(`oauth_code:${code}`);
-
     // The account must still be usable at exchange time: a code issued up to
     // 10 minutes ago must not mint a token for an account suspended,
     // memorialized, unconfirmed or pending-approval since (same gates as the
@@ -286,7 +300,16 @@ export async function POST(request: NextRequest): Promise<Response> {
 
     // Scopes are clamped to the app that actually owns the code: the payload
     // stores our internal row id, so look the app up by its client_id.
-    const codeApp = await getOAuthAppByClientId(env.DB, payload.clientId ?? "");
+    const codeApp = payload.clientId
+      ? await getOAuthAppByClientId(env.DB, payload.clientId)
+      : await getOAuthAppById(env.DB, payload.appId);
+    if (!codeApp || codeApp.id !== payload.appId ||
+        (client_id && client_id !== codeApp.clientId)) {
+      return json({ error: "invalid_client" }, 400);
+    }
+    const grantedScope = clampScope(payload.scope, codeApp.scopes, "read");
+    if (grantedScope === null) return json({ error: "invalid_scope" }, 400);
+    await env.KV.delete(`oauth_code:${code}`);
     const accessToken = generateSecureToken();
     const refreshToken = generateSecureToken();
     const now = Math.floor(Date.now() / 1000);
@@ -298,7 +321,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       actorId: payload.actorId,
       accessToken,
       refreshToken,
-      scope: clampScope(payload.scope, codeApp?.scopes, "read"),
+      scope: grantedScope,
       expiresAt: new Date((now + expiresIn) * 1000).toISOString(),
       createdAt: new Date().toISOString(),
     });
@@ -306,7 +329,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     return json({
       access_token: accessToken,
       token_type: "Bearer",
-      scope: clampScope(payload.scope, codeApp?.scopes, "read"),
+      scope: grantedScope,
       created_at: now,
     });
   }
@@ -338,7 +361,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     // suspended, unconfirmed or pending-approval session (same gates as
     // getAuthenticatedActor).
     const actor = await getActorById(env.DB, row.actorId);
-    if (!actor || actor.suspended || (actor.isLocal && (!actor.emailVerified || actor.approved === false))) {
+    if (!actor || actor.suspended || actor.memorial || (actor.isLocal && (!actor.emailVerified || actor.approved === false))) {
       return json({ error: "invalid_grant", error_description: "This account cannot refresh its session" }, 400);
     }
 

@@ -37,7 +37,11 @@ export async function POST(
 
   let activity: Record<string, unknown>;
   try {
-    activity = JSON.parse(body);
+    const parsed: unknown = JSON.parse(body);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return json({ error: "Invalid JSON" }, 400);
+    }
+    activity = parsed as Record<string, unknown>;
   } catch {
     return json({ error: "Invalid JSON" }, 400);
   }

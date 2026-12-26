@@ -3,6 +3,7 @@ import { atomicRateLimit, resetRateLimit } from "@/lib/rate-limit";
 import { getActorByEmail, getOAuthAppByClientId, mediaCacheId, updatePassword } from "@/lib/db";
 import { verifyPassword, generateSecureToken, hashPassword, needsPasswordRehash } from "@/lib/auth";
 import { env } from "cloudflare:workers";
+import { clampScope } from "@/lib/oauth-scopes";
 
 // POST /api/oauth/authorize — processes the authorize form submission
 export async function POST(request: NextRequest): Promise<Response> {
@@ -129,6 +130,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     return redirectToAuthorize(origin, client_id, redirect_uri, scope, state, code_challenge, code_challenge_method, "Your account is pending approval");
   }
 
+  const grantedScope = clampScope(scope, app.scopes, "read");
+  if (grantedScope === null) {
+    return redirectToAuthorize(origin, client_id, redirect_uri, scope, state, code_challenge, code_challenge_method, "Invalid scope");
+  }
+
   // Generate auth code, store in KV for 10 minutes
   const code = generateSecureToken();
   const payload = JSON.stringify({
@@ -137,7 +143,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     // The token exchange compares the *client_id* the app sends (OAuth requires
     // it); `appId` is our internal row id and must never be compared to it.
     clientId: app.clientId,
-    scope,
+    scope: grantedScope,
     redirectUri: redirect_uri,
     codeChallenge: code_challenge,
     codeChallengeMethod: code_challenge_method,

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   purgeGoneSignerData: vi.fn(async () => false),
   processInboxActivity: vi.fn(async () => {}),
   getActorById: vi.fn(async (): Promise<unknown> => null),
+  getActorByUsername: vi.fn(async () => ({ id: "https://local.invalid/users/local", username: "local", isLocal: true, privateKeyPem: "fixture" })),
   getObjectById: vi.fn(async (): Promise<unknown> => null),
 }));
 
@@ -22,15 +23,17 @@ vi.mock("@/lib/activitypub/signer-key", () => ({
 vi.mock("@/lib/activitypub/inbox", () => ({ processInboxActivity: mocks.processInboxActivity }));
 vi.mock("@/lib/db", () => ({
   getActorById: mocks.getActorById,
+  getActorByUsername: mocks.getActorByUsername,
   getObjectById: mocks.getObjectById,
 }));
 
 import { POST } from "@/app/api/inbox/route";
+import { POST as personalInbox } from "@/app/api/users/[username]/inbox/route";
 
 const ACTOR = "https://masto.es/ap/users/117191738184183786";
 const NOTE = "https://masto.es/ap/users/117191738184183786/statuses/1";
 
-function makeRequest(body: Record<string, unknown>): Request {
+function makeRequest(body: unknown): Request {
   return new Request("https://cf-ap.com/inbox", {
     method: "POST",
     headers: {
@@ -114,6 +117,17 @@ describe("POST /inbox — unverifiable Delete", () => {
     const res = await POST(makeRequest({ type: "Delete", actor: ACTOR, object: ACTOR }) as never);
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe("Inbox JSON shape validation", () => {
+  it.each([null, [], 42, true, "text"] )("rejects malformed shape %j before verification", async (body) => {
+    const shared = await POST(makeRequest(body) as never);
+    const personal = await personalInbox(makeRequest(body) as never, { params: Promise.resolve({ username: "local" }) });
+    expect(shared.status).toBe(400);
+    expect(personal.status).toBe(400);
+    expect(mocks.verifyIncomingSignature).not.toHaveBeenCalled();
+    expect(mocks.processInboxActivity).not.toHaveBeenCalled();
   });
 });
 

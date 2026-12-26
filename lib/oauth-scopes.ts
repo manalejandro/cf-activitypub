@@ -1,16 +1,14 @@
-/**
- * Intersect requested OAuth scopes with the application's registered scopes so
- * a client cannot obtain more than it registered for. No app scopes / no app
- * means the fallback applies; an empty result falls back to the app's scopes.
- */
+/** An explicitly invalid or disjoint scope never widens the grant. */
 export function clampScope(
-  requested: string | undefined,
+  requested: unknown,
   appScopes: string | undefined,
   fallback: string
-): string {
-  const allowed = (appScopes ?? "").split(/[\s,]+/).filter(Boolean);
-  const asked = (requested ?? "").split(/[\s,]+/).filter(Boolean);
-  if (allowed.length === 0) return asked.length ? asked.join(" ") : fallback;
-  const granted = asked.length ? asked.filter((s) => allowed.includes(s)) : allowed;
-  return (granted.length ? granted : allowed).join(" ");
+): string | null {
+  const split = (value: string) => [...new Set(value.split(/[\s,]+/).filter(Boolean))];
+  const allowed = split(appScopes ?? fallback);
+  if (allowed.length === 0) return null;
+  if (requested === undefined) return allowed.join(" ");
+  if (typeof requested !== "string") return null;
+  const granted = split(requested).filter((scope) => allowed.includes(scope));
+  return granted.length ? granted.join(" ") : null;
 }

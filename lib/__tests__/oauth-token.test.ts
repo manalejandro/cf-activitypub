@@ -105,6 +105,40 @@ beforeEach(() => {
   });
 });
 
+describe("OAuth token issuance fails closed", () => {
+  it("never issues an app-level write grant", async () => {
+    mocks.getOAuthAppByClientId.mockResolvedValueOnce({ ...APP, scopes: "write" });
+    const res = await POST(makeRequest({ grant_type: "client_credentials", client_id: APP.clientId, client_secret: APP.clientSecret }) as never);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_scope" });
+    expect(mocks.createOAuthToken).not.toHaveBeenCalled();
+  });
+
+  it("issues only read to a read/write application", async () => {
+    const res = await POST(makeRequest({ grant_type: "client_credentials", client_id: APP.clientId, client_secret: APP.clientSecret }) as never);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ scope: "read" });
+    expect(mocks.createOAuthToken).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scope: "read", actorId: null }));
+  });
+
+  it("never widens a disjoint stored consent grant", async () => {
+    seedCode("disjoint", { actorId: "https://cf-ap.com/users/me", appId: APP.id, clientId: APP.clientId, scope: "admin", redirectUri: APP.redirectUri, codeChallenge: null, codeChallengeMethod: null });
+    const res = await POST(makeRequest({ grant_type: "authorization_code", code: "disjoint", redirect_uri: APP.redirectUri, client_id: APP.clientId }) as never);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_scope" });
+    expect(mocks.createOAuthToken).not.toHaveBeenCalled();
+    expect(mocks.kv.has("oauth_code:disjoint")).toBe(true);
+  });
+
+  it("rejects malformed JSON without issuing a token", async () => {
+    for (const body of ["null", "[]", "{", '{"grant_type":42}']) {
+      const res = await POST(new Request("https://cf-ap.com/oauth/token", { method: "POST", headers: { "Content-Type": "application/json" }, body }) as never);
+      expect(res.status).toBe(400);
+    }
+    expect(mocks.createOAuthToken).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /oauth/token — authorization_code", () => {
   it("exchanges a code for a token when the client sends its client_id", async () => {
     seedCode("code-1", {

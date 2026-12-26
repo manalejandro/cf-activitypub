@@ -16,7 +16,8 @@ export function safeHttpUrl(value: unknown, max = 2000): string | null {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-    return parsed.toString().slice(0, max);
+    const normalized = parsed.toString();
+    return normalized.length <= max ? normalized : null;
   } catch {
     return null;
   }
@@ -39,7 +40,16 @@ export function safeMediaUrl(value: unknown, max = 2000): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
-    return trimmed.slice(0, max);
+    const base = "https://local.invalid";
+    try {
+      const parsed = new URL(trimmed, base);
+      if (parsed.origin !== base) return null;
+      const relative = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      if (relative.length > max || new URL(relative, base).href !== parsed.href) return null;
+      return relative;
+    } catch {
+      return null;
+    }
   }
   return safeHttpUrl(trimmed, max);
 }
@@ -61,7 +71,8 @@ export function sameOriginRedirect(
   try {
     const parsed = new URL(raw, origin);
     if (parsed.origin !== new URL(origin).origin) return fallback;
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const relative = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    return new URL(relative, origin).href === parsed.href ? relative : fallback;
   } catch {
     return fallback;
   }

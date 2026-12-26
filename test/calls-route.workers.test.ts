@@ -24,8 +24,8 @@ vi.mock("@/lib/activitypub/queue", () => ({
 
 import { POST } from "@/app/api/v1/calls/route";
 
-const BASE = "https://cf-ap.com";
-const DOMAIN = "cf-ap.com";
+const BASE = "https://local.example.test";
+const DOMAIN = new URL(BASE).hostname;
 const ME = `${BASE}/users/alice`;
 const CALLEE = `${BASE}/users/bob`;
 const TOKEN = "call-token";

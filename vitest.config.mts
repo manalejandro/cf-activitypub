@@ -107,7 +107,8 @@ export default defineConfig({
               remoteBindings: false,
               miniflare: {
                 assets: { directory: "test/assets", binding: "ASSETS" },
-                bindings: { TEST_SCHEMA: schema.queries },
+                // Use a reserved test origin, never a developer's real instance URL.
+                bindings: { TEST_SCHEMA: schema.queries, INSTANCE_URL: "https://local.example.test" },
               },
             };
           }),
