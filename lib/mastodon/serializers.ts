@@ -1,3 +1,4 @@
+import { isChallengePreviewTitle } from "../link-preview-challenge";
 /**
  * Mastodon API — serializers: convert local DB models to Mastodon API response shapes.
  */
@@ -387,6 +388,7 @@ export function parsePreviewCard(raw: string | null | undefined): MastodonPrevie
   try {
     const card = JSON.parse(raw) as Partial<MastodonPreviewCard> | null;
     if (!card || typeof card.url !== "string" || !card.url) return null;
+    if (isChallengePreviewTitle(card.title)) return null;
     const storedType = card.type === "photo" || card.type === "video" || card.type === "rich" ? card.type : null;
     // A card with a playable YouTube embed is a video card even if the stored
     // type is missing or malformed (older snapshots).

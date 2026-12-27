@@ -169,6 +169,63 @@ describe("metadata parsing", () => {
 });
 
 describe("link preview queue", () => {
+  it.each([
+    ["Anubis document title", "<title>Making sure you're not a bot!</title>"],
+    ["Cloudflare document title", "<title>Just a moment...</title>"],
+  ])("rejects an HTTP 200 challenge before oEmbed discovery: %s", async (_label, head) => {
+    const id = "https://remote.example/objects/1";
+    const url = "https://news.example/challenge";
+    federation.safeFetch.mockResolvedValueOnce(okHtml(`<html><head>${head}<link rel="alternate" type="application/json+oembed" href="https://news.example/embed"></head></html>`));
+    await seedObject(id, `<p><a href="${url}">${url}</a></p>`);
+    await enqueueLinkPreview(db, id);
+    await processLinkPreviewQueue(bindings, LIMITS, "local.example");
+    expect(federation.safeFetch).toHaveBeenCalledTimes(1);
+    expect(await db.prepare("SELECT card_id, card_json FROM objects WHERE id = ?").bind(id).first()).toEqual({ card_id: null, card_json: null });
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM link_preview_queue").first()).toEqual({ n: 1 });
+    expect(await listLinkPreviewQueue(db, 10)).toHaveLength(0);
+  });
+
+  it.each([
+    ["Just a moment...", false],
+    ["Just a moment... in the history of the web", true],
+  ] as const)("checks the selected Open Graph title without blocking ordinary mentions: %s", async (title, allowed) => {
+    const id = "https://remote.example/objects/1";
+    const url = "https://news.example/article";
+    federation.safeFetch.mockResolvedValueOnce(okHtml(`<html><head><meta property="og:title" content="${title}"></head><body></body></html>`));
+    await seedObject(id, `<p><a href="${url}">${url}</a></p>`);
+    await enqueueLinkPreview(db, id);
+    await processLinkPreviewQueue(bindings, LIMITS, "local.example");
+    const object = await db.prepare("SELECT card_id, card_json FROM objects WHERE id = ?").bind(id).first<{ card_id: string | null; card_json: string | null }>();
+    expect(object).not.toBeNull();
+    if (allowed) {
+      expect(object!.card_id).not.toBeNull();
+      expect(parsePreviewCard(object!.card_json)?.title).toBe(title);
+    } else {
+      expect(object).toEqual({ card_id: null, card_json: null });
+    }
+  });
+
+  it("refetches a poisoned ready card and does not attach it as a fallback", async () => {
+    const first = "https://remote.example/objects/1";
+    const second = "https://remote.example/objects/2";
+    const url = "https://news.example/story";
+    const content = `<p><a href="${url}">${url}</a></p>`;
+    federation.safeFetch.mockResolvedValueOnce(okHtml("<html><head><title>Original story</title></head></html>"));
+    await seedObject(first, content);
+    await enqueueLinkPreview(db, first);
+    await processLinkPreviewQueue(bindings, LIMITS, "local.example");
+    expect(await db.prepare("SELECT title, status FROM preview_cards WHERE source_url = ?").bind(url).first()).toEqual({ title: "Original story", status: "ready" });
+    await db.prepare("UPDATE preview_cards SET title = ? WHERE source_url = ?").bind("Just a moment...", url).run();
+    kv.store.clear();
+    federation.safeFetch.mockResolvedValueOnce(okHtml("<html><head><title>Just a moment...</title></head></html>"));
+    await seedObject(second, content);
+    await enqueueLinkPreview(db, second);
+    await processLinkPreviewQueue(bindings, LIMITS, "local.example");
+    expect(federation.safeFetch).toHaveBeenCalledTimes(2);
+    expect(await db.prepare("SELECT card_id, card_json FROM objects WHERE id = ?").bind(second).first()).toEqual({ card_id: null, card_json: null });
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM link_preview_queue").first()).toEqual({ n: 1 });
+  });
+
   it("crawls the first link, stores the card and snapshots it on the status", async () => {
     await seedObject("https://remote.example/objects/1", '<p>Look at <a href="https://news.example/story">this</a></p>');
     await enqueueLinkPreview(db, "https://remote.example/objects/1");
@@ -476,6 +533,15 @@ describe("link preview queue", () => {
 });
 
 describe("card serializer", () => {
+  it("hides legacy challenge snapshots but keeps legitimate titles that mention them", () => {
+    const snapshot = (title: string) => JSON.stringify({ url: "https://news.example/story", title });
+    for (const title of ["Just a moment...", "Making sure you're not a bot!"]) {
+      expect(parsePreviewCard(snapshot(title))).toBeNull();
+    }
+    const title = "Why sites say ‘Just a moment...’";
+    expect(parsePreviewCard(snapshot(title))?.title).toBe(title);
+  });
+
   it("parses a snapshot and rejects malformed payloads", () => {
     expect(parsePreviewCard(null)).toBeNull();
     expect(parsePreviewCard("{not json")).toBeNull();

@@ -16,6 +16,7 @@
  * cached when a URL produces nothing usable.
  */
 
+import { isChallengePreviewTitle } from "./link-preview-challenge";
 import type { D1Database } from "@cloudflare/workers-types";
 import { youTubeOEmbedEndpoint, youTubeThumbnailUrl, youTubeVideoId } from "@/lib/youtube";
 import { dbTimestamp, parseDbDate } from "@/lib/dates";
@@ -713,6 +714,22 @@ async function crawlPage(url: string, userAgents: string[], maxBytes: number): P
   const bytes = await readBoundedBytes(fetched.response, maxBytes);
   if (!bytes) return { ok: false, permanent: true, error: "page exceeds the size limit" };
   const html = decodeHtml(bytes, contentTypeHeader);
+  // Anti-bot interstitials are not link-preview content. Detect these before
+  // parsing provider metadata or following an oEmbed discovery URL.
+  const documentTitle = (html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] ?? "")
+    .replace(/&(?:apos|#0*39|#x0*27|rsquo|#0*8217|#x0*2019);|\u2019/gi, "'")
+    .replace(/&#0*8230;|&#x0*2026;|&hellip;|\u2026/gi, "...")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  const isChallenge =
+    fetched.response.headers.get("cf-mitigated")?.trim().toLowerCase() === "challenge" ||
+    isChallengePreviewTitle(documentTitle) ||
+    /<script\b[^>]*\bid\s*=\s*["']anubis_challenge["']/i.test(html) ||
+    /<script\b[^>]*>\s*(?:window\.)?_cf_chl_opt\s*=/.test(html);
+  if (isChallenge) {
+    return { ok: false, permanent: false, error: "upstream anti-bot interstitial" };
+  }
 
   const oembed = await parseOEmbed(html, url, userAgents);
   const opengraph = parseOpenGraph(html, url);
@@ -750,6 +767,9 @@ async function crawlPage(url: string, userAgents: string[], maxBytes: number): P
   if (card) {
     applyYouTubeFallback(card, url);
     applyInstagramFallback(card, url);
+  }
+  if (card && isChallengePreviewTitle(card.title)) {
+    return { ok: false, permanent: false, error: "challenge preview title" };
   }
   if (!card || (!card.title && !card.html)) {
     return { ok: false, permanent: true, error: "no preview metadata" };
@@ -920,7 +940,7 @@ async function processJob(
     // correct by luck under workerd's UTC, wrong in any other runtime.
     const fetchedMs = parseDbDate(existing.fetchedAt)?.getTime() ?? NaN;
     const fresh = Number.isFinite(fetchedMs) && Date.now() - fetchedMs < limits.days * 86_400_000;
-    if (existing.status === "ready" && fresh) {
+    if (existing.status === "ready" && fresh && !isChallengePreviewTitle(existing.title)) {
       // The image must be served from R2: keep waiting (job stays queued,
       // attempts untouched) instead of emitting the origin URL.
       if (limits.mediaCacheEnabled && existing.imageUrl && !existing.imageCacheUrl) {
@@ -973,7 +993,7 @@ async function processJob(
   }
 
   if (!outcome.ok) {
-    if (existing?.status === "ready") {
+    if (existing?.status === "ready" && !isChallengePreviewTitle(existing.title)) {
       // Keep serving the old card; stop retrying this job.
       await deleteLinkPreviewQueue(db, objectId);
       return false;
