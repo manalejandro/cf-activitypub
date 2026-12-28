@@ -811,7 +811,30 @@ export async function upsertRemoteActor(db: D1Database, actor: APActor, expected
             show_media_replies = excluded.show_media_replies,
             attribution_domains = excluded.attribution_domains,
             updated_at = datetime('now')
-          WHERE actors.is_local = 0`
+          WHERE actors.is_local = 0
+            AND (
+             datetime(actors.updated_at) IS NULL
+             OR datetime(actors.updated_at) <= datetime('now', '-5 minutes')
+             OR datetime(actors.updated_at) > datetime('now')
+             OR actors.display_name IS NOT (excluded.display_name)
+             OR actors.summary IS NOT (CASE WHEN excluded.summary IS NOT NULL THEN excluded.summary ELSE actors.summary END)
+             OR actors.avatar_url IS NOT (CASE WHEN excluded.avatar_url IS NOT NULL THEN excluded.avatar_url ELSE actors.avatar_url END)
+             OR actors.header_url IS NOT (CASE WHEN excluded.header_url IS NOT NULL THEN excluded.header_url ELSE actors.header_url END)
+             OR actors.public_key_pem IS NOT (excluded.public_key_pem)
+             OR actors.is_bot IS NOT (excluded.is_bot)
+             OR actors.manually_approves_followers IS NOT (excluded.manually_approves_followers)
+             OR actors.discoverable IS NOT (excluded.discoverable)
+             OR actors.inbox IS NOT (excluded.inbox)
+             OR actors.shared_inbox IS NOT (COALESCE(NULLIF(excluded.shared_inbox, ''), actors.shared_inbox))
+             OR actors.also_known_as IS NOT (excluded.also_known_as)
+             OR actors.last_status_at IS NOT (CASE WHEN excluded.last_status_at > COALESCE(actors.last_status_at, '') THEN excluded.last_status_at ELSE actors.last_status_at END)
+             OR actors.collections_url IS NOT (COALESCE(NULLIF(excluded.collections_url, ''), actors.collections_url))
+             OR actors.memorial IS NOT (excluded.memorial)
+             OR actors.show_featured IS NOT (excluded.show_featured)
+             OR actors.show_media IS NOT (excluded.show_media)
+             OR actors.show_media_replies IS NOT (excluded.show_media_replies)
+             OR actors.attribution_domains IS NOT (excluded.attribution_domains)
+            )`
         )
         .bind(
           actor.id,
@@ -861,7 +884,23 @@ export async function upsertRemoteActor(db: D1Database, actor: APActor, expected
             shared_inbox = COALESCE(NULLIF(excluded.shared_inbox, ''), actors.shared_inbox),
             also_known_as = excluded.also_known_as,
             updated_at = datetime('now')
-          WHERE actors.is_local = 0`
+          WHERE actors.is_local = 0
+            AND (
+             datetime(actors.updated_at) IS NULL
+             OR datetime(actors.updated_at) <= datetime('now', '-5 minutes')
+             OR datetime(actors.updated_at) > datetime('now')
+             OR actors.display_name IS NOT (excluded.display_name)
+             OR actors.summary IS NOT (CASE WHEN excluded.summary IS NOT NULL THEN excluded.summary ELSE actors.summary END)
+             OR actors.avatar_url IS NOT (CASE WHEN excluded.avatar_url IS NOT NULL THEN excluded.avatar_url ELSE actors.avatar_url END)
+             OR actors.header_url IS NOT (CASE WHEN excluded.header_url IS NOT NULL THEN excluded.header_url ELSE actors.header_url END)
+             OR actors.public_key_pem IS NOT (excluded.public_key_pem)
+             OR actors.is_bot IS NOT (excluded.is_bot)
+             OR actors.manually_approves_followers IS NOT (excluded.manually_approves_followers)
+             OR actors.discoverable IS NOT (excluded.discoverable)
+             OR actors.inbox IS NOT (excluded.inbox)
+             OR actors.shared_inbox IS NOT (COALESCE(NULLIF(excluded.shared_inbox, ''), actors.shared_inbox))
+             OR actors.also_known_as IS NOT (excluded.also_known_as)
+            )`
         )
         .bind(
           actor.id,
@@ -4222,7 +4261,7 @@ export async function getAttachmentsByObjectId(
   objectId: string
 ): Promise<LocalAttachment[]> {
   const rows = await db
-    .prepare("SELECT * FROM attachments WHERE object_id = ? ORDER BY created_at ASC")
+    .prepare("SELECT * FROM attachments WHERE object_id = ? ORDER BY created_at ASC, rowid ASC")
     .bind(objectId)
     .all<Row>();
   return rows.results.map(rowToAttachment);
@@ -4236,7 +4275,7 @@ export async function getAttachmentsByObjectIds(
   if (objectIds.length === 0) return new Map();
   const placeholders = objectIds.map(() => "?").join(",");
   const rows = await db
-    .prepare(`SELECT * FROM attachments WHERE object_id IN (${placeholders}) ORDER BY created_at ASC`)
+    .prepare(`SELECT * FROM attachments WHERE object_id IN (${placeholders}) ORDER BY created_at ASC, rowid ASC`)
     .bind(...objectIds)
     .all<Row>();
   const map = new Map<string, LocalAttachment[]>();

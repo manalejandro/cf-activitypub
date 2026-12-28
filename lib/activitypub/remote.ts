@@ -363,7 +363,26 @@ export async function fetchAndCacheRemoteActor(
                  ELSE actors.last_status_at END,
                collections_url = COALESCE(NULLIF(excluded.collections_url, ''), actors.collections_url),
                updated_at = datetime('now')
-             WHERE actors.is_local = 0`
+             WHERE actors.is_local = 0
+               AND (
+                datetime(actors.updated_at) IS NULL
+                OR datetime(actors.updated_at) <= datetime('now', '-5 minutes')
+                OR datetime(actors.updated_at) > datetime('now')
+                OR actors.display_name IS NOT (excluded.display_name)
+                OR actors.summary IS NOT (CASE WHEN excluded.summary IS NOT NULL THEN excluded.summary ELSE actors.summary END)
+                OR actors.avatar_url IS NOT (CASE WHEN excluded.avatar_url IS NOT NULL THEN excluded.avatar_url ELSE actors.avatar_url END)
+                OR actors.header_url IS NOT (CASE WHEN excluded.header_url IS NOT NULL THEN excluded.header_url ELSE actors.header_url END)
+                OR actors.public_key_pem IS NOT (excluded.public_key_pem)
+                OR actors.manually_approves_followers IS NOT (excluded.manually_approves_followers)
+                OR actors.discoverable IS NOT (excluded.discoverable)
+                OR actors.followers_count IS NOT (CASE WHEN excluded.followers_count > 0 THEN excluded.followers_count ELSE actors.followers_count END)
+                OR actors.following_count IS NOT (CASE WHEN excluded.following_count > 0 THEN excluded.following_count ELSE actors.following_count END)
+                OR actors.statuses_count IS NOT (CASE WHEN excluded.statuses_count > 0 THEN excluded.statuses_count ELSE actors.statuses_count END)
+                OR actors.inbox IS NOT (excluded.inbox)
+                OR actors.also_known_as IS NOT (excluded.also_known_as)
+                OR actors.last_status_at IS NOT (CASE WHEN excluded.last_status_at > COALESCE(actors.last_status_at, '') THEN excluded.last_status_at ELSE actors.last_status_at END)
+                OR actors.collections_url IS NOT (COALESCE(NULLIF(excluded.collections_url, ''), actors.collections_url))
+               )`
           )
           .bind(
             id, usernameNorm, domain,
@@ -409,7 +428,24 @@ export async function fetchAndCacheRemoteActor(
                inbox = excluded.inbox,
                also_known_as = excluded.also_known_as,
                updated_at = datetime('now')
-             WHERE actors.is_local = 0`
+             WHERE actors.is_local = 0
+               AND (
+                datetime(actors.updated_at) IS NULL
+                OR datetime(actors.updated_at) <= datetime('now', '-5 minutes')
+                OR datetime(actors.updated_at) > datetime('now')
+                OR actors.display_name IS NOT (excluded.display_name)
+                OR actors.summary IS NOT (CASE WHEN excluded.summary IS NOT NULL THEN excluded.summary ELSE actors.summary END)
+                OR actors.avatar_url IS NOT (CASE WHEN excluded.avatar_url IS NOT NULL THEN excluded.avatar_url ELSE actors.avatar_url END)
+                OR actors.header_url IS NOT (CASE WHEN excluded.header_url IS NOT NULL THEN excluded.header_url ELSE actors.header_url END)
+                OR actors.public_key_pem IS NOT (excluded.public_key_pem)
+                OR actors.manually_approves_followers IS NOT (excluded.manually_approves_followers)
+                OR actors.discoverable IS NOT (excluded.discoverable)
+                OR actors.followers_count IS NOT (CASE WHEN excluded.followers_count > 0 THEN excluded.followers_count ELSE actors.followers_count END)
+                OR actors.following_count IS NOT (CASE WHEN excluded.following_count > 0 THEN excluded.following_count ELSE actors.following_count END)
+                OR actors.statuses_count IS NOT (CASE WHEN excluded.statuses_count > 0 THEN excluded.statuses_count ELSE actors.statuses_count END)
+                OR actors.inbox IS NOT (excluded.inbox)
+                OR actors.also_known_as IS NOT (excluded.also_known_as)
+               )`
           )
           .bind(
             id, usernameNorm, domain,

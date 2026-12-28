@@ -434,7 +434,7 @@ function objectBranch(visibility: string): string {
   return `SELECT * FROM (
     SELECT id, published,
            LENGTH(raw) + COALESCE(LENGTH(content), 0) + COALESCE(LENGTH(card_json), 0) AS bytes
-      FROM objects INDEXED BY idx_objects_vis_published
+      FROM objects INDEXED BY idx_objects_vis_local_pub
      WHERE visibility = '${visibility}'
        AND is_local = 0
        AND published < ?

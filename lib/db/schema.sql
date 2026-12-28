@@ -138,7 +138,8 @@ CREATE TABLE IF NOT EXISTS objects (
 );
 
 CREATE INDEX IF NOT EXISTS idx_objects_published   ON objects(published DESC);
-CREATE INDEX IF NOT EXISTS idx_objects_quote       ON objects(quote_id);
+-- Only posts that quote another status need a reverse-lookup entry.
+CREATE INDEX IF NOT EXISTS idx_objects_quote_nonnull ON objects(quote_id) WHERE quote_id IS NOT NULL;
 -- Inbox Like/Announce objects sometimes carry the status URL instead of its
 -- AP id; resolving that fallback was a full table scan without this index.
 CREATE INDEX IF NOT EXISTS idx_objects_url         ON objects(url);
@@ -221,7 +222,7 @@ CREATE TABLE IF NOT EXISTS attachments (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_attachments_object ON attachments(object_id);
+-- UNIQUE (object_id, url) also covers object lookups and cascade.
 -- Restoring the origin URL when a cached copy is evicted/purged.
 CREATE INDEX IF NOT EXISTS idx_attachments_remote_url ON attachments(remote_url);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_attachments_object_url ON attachments(object_id, url);
@@ -247,7 +248,6 @@ CREATE TABLE IF NOT EXISTS activities (
 );
 
 CREATE INDEX IF NOT EXISTS idx_activities_actor    ON activities(actor_id);
-CREATE INDEX IF NOT EXISTS idx_activities_type     ON activities(type);
 CREATE INDEX IF NOT EXISTS idx_activities_published ON activities(published DESC);
 
 -- ─────────────────────────────────────────
@@ -344,7 +344,7 @@ CREATE TABLE IF NOT EXISTS quote_authorizations (
 CREATE INDEX IF NOT EXISTS idx_quote_auth_object ON quote_authorizations(object_id);
 CREATE INDEX IF NOT EXISTS idx_quote_auth_actor  ON quote_authorizations(actor_id);
 
-CREATE INDEX IF NOT EXISTS idx_announces_actor  ON announces(actor_id);
+-- Actor lookups are covered by UNIQUE(actor_id, object_id) and actor/created_at.
 CREATE INDEX IF NOT EXISTS idx_announces_object ON announces(object_id);
 -- Ordered home-timeline boost scan: the boost branch of getHomeTimeline forces
 -- this index (INDEXED BY) so the LIMIT stops after the newest followed boosts
